@@ -10,7 +10,7 @@ license = "MIT"
 repository = "https://github.com/avivsinai/instantctl"
 
 [workspace.dependencies]
-anyhow = "=1.0.104"
+anyhow = "=1.0.105"
 clap = { version = "=4.6.7", features = ["derive", "env", "wrap_help", "string"] }
 clap_complete = "=4.6.11"
 clap_mangen = "=0.3.4"
