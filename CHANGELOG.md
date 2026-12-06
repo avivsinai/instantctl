@@ -4,12 +4,14 @@ Changes to this project are recorded here.
 
 ## [Unreleased]
 
+## [0.1.7] - 2026-12-06
 Source-only maintenance release.
 
 ### Changed
 - Update Jiff to `1.1.0`, the macOS `apple-native-keyring-store` to `1.0.3`,
   `clap` to `4.6.10`, `clap_complete` to `4.6.12`, and `anyhow` to `1.0.105`.
   [#40](https://github.com/avivsinai/instantctl/pull/40)–[#44](https://github.com/avivsinai/instantctl/pull/44)
+
 
 ## [0.1.6] - 2026-11-26
 
