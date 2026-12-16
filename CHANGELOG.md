@@ -4,6 +4,16 @@ Changes to this project are recorded here.
 
 ## [Unreleased]
 
+## [0.1.8] - 2026-12-16
+
+Source-only maintenance release.
+
+### Security
+- Update `serde_json` to `1.0.157` to address RUSTSEC-2026-0649, RUSTSEC-2026-0650, and RUSTSEC-2026-0659. [#49](https://github.com/avivsinai/instantctl/pull/49)
+
+### Changed
+- Update `sha2` to `0.11.3`. [#47](https://github.com/avivsinai/instantctl/pull/47)
+
 ## [0.1.7] - 2026-12-06
 Source-only maintenance release.
 
