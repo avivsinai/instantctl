@@ -6,7 +6,9 @@ Changes to this project are recorded here.
 
 ### Changed
 - `port set` takes the port profile as `--port-profile`. Replace `--profile` in
-  scripts: it now selects only the saved credential profile.
+  scripts: it now selects only the saved credential profile. The old form is
+  not refused when another port option is present, and then it assigns no port
+  profile.
 
 ### Fixed
 - `--profile` no longer selects both a saved login and a port profile in
