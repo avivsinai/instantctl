@@ -1,5 +1,6 @@
 use super::*;
 use crate::{
+    client::operations::{Change, ClientMutation, State},
     mutation::{Mutation, Outcome, apply_once},
     ports::*,
 };
@@ -363,6 +364,60 @@ async fn cycle_binds_api_port_rechecks_attachment_and_observes_false_to_true() {
         serde_json::from_slice::<Value>(&writes[0].body).unwrap(),
         json!({})
     );
+}
+#[tokio::test]
+async fn client_cycle_refuses_the_ports_that_port_cycle_refuses() {
+    let mut uplink = device();
+    uplink["ethernetPorts"][0]["isUplink"] = json!(true);
+    let mut lag = device();
+    lag["ethernetPorts"][0]["trunkNumber"] = json!(1);
+    for (switch, protected) in [
+        (device(), vec!["Switch:1".to_owned()]),
+        (uplink, vec![]),
+        (lag, vec![]),
+    ] {
+        let server = MockServer::start(vec![clients(vec![summary(false)]), inv(switch)]);
+        let api = make_client(&server, Duration::from_secs(1))
+            .with_protected_ports(&protected)
+            .unwrap();
+        let error = match ClientMutation::plan(&api, SITE, CLIENT_MAC, Change::PowerCycle).await {
+            Ok(_) => panic!("client power-cycle accepted an uplink, LAG, or protected port"),
+            Err(error) => error,
+        };
+        assert_eq!(error.kind, ErrorKind::Usage);
+        assert_eq!(
+            error.message,
+            "power-cycle refuses an uplink, LAG, or protected port"
+        );
+        assert!(server.finish().iter().all(|r| r.method == "GET"));
+    }
+}
+#[tokio::test]
+async fn client_cycle_refuses_when_the_client_moves_to_a_protected_port() {
+    let mut moved = summary(false);
+    moved["connectedToPorts"][0]["portNumber"] = json!(1);
+    let server = MockServer::start(vec![
+        clients(vec![summary(false)]),
+        inv(device()),
+        clients(vec![moved]),
+        inv(device()),
+    ]);
+    let api = make_client(&server, Duration::from_secs(1))
+        .with_protected_ports(&["Switch:2".into()])
+        .unwrap();
+    let (backend, _) = ClientMutation::plan(&api, SITE, CLIENT_MAC, Change::PowerCycle)
+        .await
+        .unwrap();
+    let written = backend
+        .write(&State::PowerCycling {
+            is_power_cycling: true,
+        })
+        .await;
+    assert!(
+        server.finish().iter().all(|r| r.method == "GET"),
+        "client power-cycle was sent after the client moved to a protected port"
+    );
+    assert_eq!(written.unwrap_err().kind, ErrorKind::Usage);
 }
 #[tokio::test]
 async fn cycle_missing_ambiguous_and_already_cycling_refuse() {

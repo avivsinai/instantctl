@@ -4,6 +4,12 @@ Changes to this project are recorded here.
 
 ## [Unreleased]
 
+### Fixed
+- `client power-cycle` now refuses uplink, LAG, and saved protected ports, as
+  `port power-cycle` does. It checks the port again just before the request.
+- Port and LAG writes, and `client power-cycle`, now warn on stderr when a
+  static token is used, because the saved protected ports are not applied then.
+
 ## [0.1.8] - 2026-12-16
 
 Source-only maintenance release.

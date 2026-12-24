@@ -26,12 +26,15 @@ impl Drop for TestHome {
     }
 }
 fn cli(args: &[&str]) -> Output {
+    cli_with_token("", args)
+}
+fn cli_with_token(token: &str, args: &[&str]) -> Output {
     let home = TestHome::new();
     Command::new(env!("CARGO_BIN_EXE_instantctl"))
         .env("HOME", &home.0)
         .env("XDG_CACHE_HOME", home.0.join("cache"))
         .env("XDG_CONFIG_HOME", home.0.join("config"))
-        .env("HPE_INSTANT_ON_TOKEN", "")
+        .env("HPE_INSTANT_ON_TOKEN", token)
         .args(args)
         .output()
         .unwrap()
@@ -116,6 +119,27 @@ fn noninteractive_apply_refuses_before_credentials_for_every_write() {
         let e = error(cli(&args));
         assert_eq!(e["kind"], "confirmation_required", "{args:?}: {e}");
         assert!(!e["message"].as_str().unwrap().contains("TOKEN"));
+    }
+}
+#[test]
+fn static_token_port_write_warns_once_that_saved_protection_is_not_applied() {
+    // Without --site these commands stop before any request.
+    for (args, warnings) in [
+        (vec!["port", "power-cycle", "Switch", "1"], 1),
+        (vec!["lag", "remove", "Switch", "1"], 1),
+        (vec!["port", "find", "Garage Pi"], 0),
+    ] {
+        let output = cli_with_token("ports-test-static-token", &args);
+        assert_eq!(output.status.code(), Some(2));
+        assert!(output.stdout.is_empty());
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert_eq!(
+            stderr
+                .matches("saved protected ports are not applied")
+                .count(),
+            warnings,
+            "{args:?}: {stderr}"
+        );
     }
 }
 #[test]

@@ -404,40 +404,7 @@ impl<'a, T: TokenSource> ClientMutation<'a, T> {
                 )
             }
             Change::PowerCycle => {
-                let ports = ports(row)?;
-                for port in ports {
-                    boolean(port, "isPoweredByPort")?;
-                    boolean(port, "isPowerCyclable")?;
-                }
-                let candidates: Vec<_> = ports
-                    .iter()
-                    .filter(|port| {
-                        port.get("isPoweredByPort") == Some(&Value::Bool(true))
-                            && port.get("isPowerCyclable") == Some(&Value::Bool(true))
-                    })
-                    .collect();
-                let port = match candidates.as_slice() {
-                    [port] => *port,
-                    [] => {
-                        return Err(Error::new(
-                            ErrorKind::Unsupported,
-                            "client has no reported power-cyclable port",
-                        ));
-                    }
-                    _ => return Err(usage("client has multiple power-cyclable ports")),
-                };
-                let cycling = boolean(port, "isPowerCycling")?;
-                if cycling {
-                    return Err(usage("client port is already power cycling"));
-                }
-                let device = string(port, "deviceId")?.to_owned();
-                if device.is_empty() {
-                    return Err(incomplete("client port has no device identity"));
-                }
-                let number = port
-                    .get("portNumber")
-                    .and_then(Value::as_u64)
-                    .ok_or_else(|| incomplete("client port number is unknown"))?;
+                let (device, port) = power_cycle_port(client, &site, row).await?;
                 (
                     Write::Action {
                         path: route(&site, "clientDetails"),
@@ -445,10 +412,7 @@ impl<'a, T: TokenSource> ClientMutation<'a, T> {
                         body: json!({}),
                         collection: false,
                     },
-                    Read::PowerCycle {
-                        device,
-                        port: number,
-                    },
+                    Read::PowerCycle { device, port },
                     State::PowerCycling {
                         is_power_cycling: false,
                     },
@@ -491,6 +455,18 @@ impl<'a, T: TokenSource> ClientMutation<'a, T> {
     }
 }
 
+impl<T: TokenSource> ClientMutation<'_, T> {
+    fn row<'s>(&self, snapshot: &'s Snapshot) -> Result<&'s reads::ClientSummary, Error> {
+        snapshot
+            .clients
+            .iter()
+            .find(|r| {
+                r.id == self.target.id && r.mac_address.eq_ignore_ascii_case(&self.target.mac)
+            })
+            .ok_or_else(|| Error::new(ErrorKind::NotFound, "client was not found in a fresh read"))
+    }
+}
+
 impl<T: TokenSource> Mutation for ClientMutation<'_, T> {
     type State = State;
     async fn read(&self) -> Result<State, Error> {
@@ -506,15 +482,7 @@ impl<T: TokenSource> Mutation for ClientMutation<'_, T> {
             });
         }
         let snapshot = snapshot(self.client, &self.site).await?;
-        let row = snapshot
-            .clients
-            .iter()
-            .find(|r| {
-                r.id == self.target.id && r.mac_address.eq_ignore_ascii_case(&self.target.mac)
-            })
-            .ok_or_else(|| {
-                Error::new(ErrorKind::NotFound, "client was not found during readback")
-            })?;
+        let row = self.row(&snapshot)?;
         match &self.read {
             Read::Watchlist => Ok(State::Watchlisted {
                 watchlisted: row
@@ -552,6 +520,14 @@ impl<T: TokenSource> Mutation for ClientMutation<'_, T> {
                 ErrorKind::Config,
                 "desired state does not match the prepared client mutation",
             ));
+        }
+        if let Read::PowerCycle { device, port } = &self.read {
+            // The portal picks the port when it gets the action, so check it again here.
+            let snapshot = snapshot(self.client, &self.site).await?;
+            let current = power_cycle_port(self.client, &self.site, self.row(&snapshot)?).await?;
+            if current != (device.clone(), *port) {
+                return Err(usage("client port changed before the request"));
+            }
         }
         match &self.write {
             Write::Rename(backend) => backend.write(desired).await?,
@@ -626,6 +602,50 @@ async fn blocked_clients<T: TokenSource>(
         ));
     }
     Ok(rows)
+}
+
+/// Return the one port that the portal cycles for this client, if the port guard allows it.
+async fn power_cycle_port<T: TokenSource>(
+    client: &Client<T>,
+    site: &str,
+    row: &reads::ClientSummary,
+) -> Result<(String, u64), Error> {
+    let ports = ports(row)?;
+    for port in ports {
+        boolean(port, "isPoweredByPort")?;
+        boolean(port, "isPowerCyclable")?;
+    }
+    let candidates: Vec<_> = ports
+        .iter()
+        .filter(|port| {
+            port.get("isPoweredByPort") == Some(&Value::Bool(true))
+                && port.get("isPowerCyclable") == Some(&Value::Bool(true))
+        })
+        .collect();
+    let port = match candidates.as_slice() {
+        [port] => *port,
+        [] => {
+            return Err(Error::new(
+                ErrorKind::Unsupported,
+                "client has no reported power-cyclable port",
+            ));
+        }
+        _ => return Err(usage("client has multiple power-cyclable ports")),
+    };
+    let cycling = boolean(port, "isPowerCycling")?;
+    if cycling {
+        return Err(usage("client port is already power cycling"));
+    }
+    let device = string(port, "deviceId")?;
+    if device.is_empty() {
+        return Err(incomplete("client port has no device identity"));
+    }
+    let number = port
+        .get("portNumber")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| incomplete("client port number is unknown"))?;
+    crate::ports::guard_power_cycle(client, site, device, number).await?;
+    Ok((device.to_owned(), number))
 }
 
 fn select<'a, R, F>(rows: &'a [R], selector: &str, fields: F) -> Result<&'a R, Error>

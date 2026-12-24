@@ -6,7 +6,10 @@ The CLI provides version output, shell completions, help, raw API requests,
 device telemetry, configuration commands with readback where supported, and
 saved portal logins on macOS. Tokens are selected in this order: `--token-stdin`,
 `HPE_INSTANT_ON_TOKEN`, then the saved `--profile` (default: `default`).
-Static tokens bypass Keychain and saved profile metadata. An empty or invalid
+Static tokens bypass Keychain and saved profile metadata. The protected ports of
+a saved profile are then not applied: commands that check them (port and LAG
+writes, and `client power-cycle`) print one warning on stderr and guard only
+uplink and LAG ports. An empty or invalid
 environment value fails instead of falling back to a profile;
 tokens are limited to 16,384 visible ASCII bytes and never appear in errors.
 Saved profiles use macOS Keychain and refresh access tokens when needed. Other
