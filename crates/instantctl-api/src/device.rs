@@ -179,8 +179,8 @@ pub async fn plan_update<'a, T: TokenSource>(
         move |device| observe_config(device, field),
         move |device| {
             match field {
-                ConfigField::Name => device["name"] = desired,
-                ConfigField::LedMode => device["ledMode"] = desired,
+                ConfigField::Name => device["name"] = desired.clone(),
+                ConfigField::LedMode => device["ledMode"] = desired.clone(),
                 ConfigField::ManagementIp => {
                     let management =
                         device["managementIpAddress"]

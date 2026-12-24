@@ -38,7 +38,6 @@ pub async fn run(args: Args, context: &CommandContext) -> anyhow::Result<Command
     let object = data
         .as_object_mut()
         .ok_or_else(|| anyhow::anyhow!("action plan must be an object"))?;
-    object.insert("request_attempted".into(), Value::Bool(true));
     let Value::Object(report) = serde_json::to_value(report)? else {
         anyhow::bail!("action report must be an object");
     };

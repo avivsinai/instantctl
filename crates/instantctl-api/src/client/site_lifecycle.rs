@@ -180,9 +180,12 @@ impl<'a, T: TokenSource> SiteMutation<'a, T> {
             },
             current,
             observe,
-            |body| {
-                body["siteName"] = Value::String(new_name.clone());
-                Ok(())
+            {
+                let new_name = new_name.clone();
+                move |body| {
+                    body["siteName"] = json!(new_name);
+                    Ok(())
+                }
             },
         )?;
         let target = json!({"operation":"site.rename","site_id":site_id,"site_name":current_name});
@@ -401,17 +404,9 @@ impl<T: TokenSource> ObjectResource for Administration<'_, T> {
 
     async fn put_object(&self, body: &Value) -> Result<(), Error> {
         check_administration_identity(body, &self.site_id, self.kind.as_ref())?;
-        let desired_name = body
-            .get("siteName")
-            .and_then(Value::as_str)
-            .filter(|name| access::name_valid(name, 64))
-            .ok_or_else(|| unverified("site administration name is missing or invalid"))?
-            .to_owned();
-        let mut current = self.read().await?;
-        current["siteName"] = Value::String(desired_name);
         let response = self
             .client
-            .put_full(&format!("/sites/{}/administration", self.site_id), &current)
+            .put_full(&format!("/sites/{}/administration", self.site_id), body)
             .await?;
         check_administration_identity(&response, &self.site_id, self.kind.as_ref())?;
         Ok(())

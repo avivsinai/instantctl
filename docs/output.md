@@ -9,7 +9,10 @@ mutation output includes the outcome, the observed state, and whether a request
 was attempted. A successful request with matching fresh readback is reported
 as verified. If the request succeeds but readback does not establish the
 requested state, the command reports an unverified result and exits with code
-6. A matching observation does not erase a request failure.
+6. A matching observation does not erase a request failure. A write that the
+portal rejects is read back once and reported at once. A write that is refused
+before the request, or that changes nothing (`unchanged`, exit 0), reports
+`request_attempted: false`.
 
 | Exit code | Meaning |
 | --- | --- |

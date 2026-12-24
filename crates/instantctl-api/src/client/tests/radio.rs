@@ -168,6 +168,7 @@ async fn site_full_put_changes_requested_fields_and_verifies_them_only() {
     let server = MockServer::start(vec![
         json_reply(&before),
         capabilities(&["channel-bandwidth-160mhz"]),
+        json_reply(&before),
         Reply::empty(204),
         json_reply(&readback),
     ]);
@@ -215,6 +216,7 @@ async fn ap_configuration_put_enables_specific_band_and_preserves_all_other_fiel
     let mut readback = desired_body.clone();
     readback["radioManagementBands"]["2.4ghz"]["isBroadcastingOfNetworksEnabled"] = json!(false);
     let server = MockServer::start(vec![
+        inventory(vec![before.clone()]),
         inventory(vec![before]),
         Reply::empty(204),
         inventory(vec![readback]),
@@ -317,8 +319,9 @@ async fn ap_inherit_mapping_uses_site_mapping_for_radio_configuration() {
     let mut site = site_radio();
     site["radioBandMapping"] = json!("2.4ghz_and_6ghz");
     let server = MockServer::start(vec![
-        inventory(vec![before]),
+        inventory(vec![before.clone()]),
         json_reply(&site),
+        inventory(vec![before]),
         Reply::empty(204),
         inventory(vec![desired.clone()]),
     ]);
@@ -476,6 +479,7 @@ async fn explicit_ap_mapping_can_enable_a_band_in_the_same_full_object_put() {
     desired["radioManagementBands"]["6ghz"]["radioManagementBand"]["configuration"]["channels"] =
         json!(["21"]);
     let server = MockServer::start(vec![
+        inventory(vec![before.clone()]),
         inventory(vec![before]),
         Reply::empty(204),
         inventory(vec![desired.clone()]),
@@ -559,6 +563,7 @@ async fn site_mapping_full_put_preserves_opaque_fields_and_uses_site_capability(
     let server = MockServer::start(vec![
         json_reply(&before),
         capabilities(&["radio-band-mapping"]),
+        json_reply(&before),
         Reply::empty(204),
         json_reply(&readback),
     ]);
@@ -641,6 +646,7 @@ async fn ap_mapping_patch_sets_mapping_and_independent_inheritance_flag() {
     desired["radioBandMapping"] = json!("5ghz_and_6ghz");
     desired["useDeviceRadioBandMapping"] = json!(true);
     let server = MockServer::start(vec![
+        inventory(vec![before.clone()]),
         inventory(vec![before]),
         Reply::empty(204),
         inventory(vec![desired.clone()]),
@@ -756,6 +762,7 @@ async fn ap_inherit_mapping_restores_inheritance_without_changing_mapping_value(
     let mut desired = before.clone();
     desired["useDeviceRadioBandMapping"] = json!(false);
     let server = MockServer::start(vec![
+        inventory(vec![before.clone()]),
         inventory(vec![before]),
         Reply::empty(204),
         inventory(vec![desired]),
@@ -786,10 +793,12 @@ async fn ap_inherit_mapping_restores_inheritance_without_changing_mapping_value(
 #[tokio::test(start_paused = true)]
 async fn ap_inherit_config_changes_only_flag_and_keeps_stored_radio_configuration() {
     let _clock = keep_clock_paused().await;
-    let before = ap_radio("AP27");
+    let mut before = ap_radio("AP27");
+    before["radioManagementBands"]["5ghz"]["useDeviceRadioManagementConfig"] = json!(true);
     let mut desired = before.clone();
     desired["radioManagementBands"]["5ghz"]["useDeviceRadioManagementConfig"] = json!(false);
     let server = MockServer::start(vec![
+        inventory(vec![before.clone()]),
         inventory(vec![before.clone()]),
         Reply::empty(204),
         inventory(vec![desired.clone()]),
@@ -1036,6 +1045,7 @@ async fn site_six_ghz_160_and_320_widths_verify_when_their_capabilities_are_offe
         let server = MockServer::start(vec![
             json_reply(&before),
             capabilities(&[capability]),
+            json_reply(&before),
             Reply::empty(204),
             json_reply(&desired),
         ]);
@@ -1188,11 +1198,15 @@ async fn ap_160_and_320_widths_verify_with_device_and_site_capabilities() {
             json!(width.api_id());
         desired["radioManagementBands"][id]["radioManagementBand"]["configuration"]["channels"] =
             json!(channels.iter().map(u16::to_string).collect::<Vec<_>>());
-        let mut replies = vec![inventory(vec![before])];
+        let mut replies = vec![inventory(vec![before.clone()])];
         if let Some(capability) = site_capability {
             replies.push(capabilities(&[capability]));
         }
-        replies.extend([Reply::empty(204), inventory(vec![desired.clone()])]);
+        replies.extend([
+            inventory(vec![before]),
+            Reply::empty(204),
+            inventory(vec![desired.clone()]),
+        ]);
         let server = MockServer::start(replies);
         let client = test_client(&server);
         let prepared = radio::set_ap(
@@ -1317,6 +1331,7 @@ async fn numeric_readback_is_not_equivalent_to_requested_string_channels() {
     readback["radios"]["5ghz"]["configuration"]["channels"] = json!([149]);
     let server = MockServer::start(vec![
         json_reply(&before),
+        json_reply(&before),
         Reply::empty(204),
         json_reply(&readback),
     ]);
@@ -1363,6 +1378,7 @@ async fn changed_inheritance_flag_or_owned_power_mismatch_is_unverified_without_
     readback["radioManagementBands"]["5ghz"]["radioManagementBand"]["configuration"]["maxTxPower"] =
         json!("24dbm");
     let server = MockServer::start(vec![
+        inventory(vec![before.clone()]),
         inventory(vec![before]),
         Reply::empty(204),
         inventory(vec![readback]),
@@ -1402,6 +1418,7 @@ async fn mismatched_resource_identity_and_missing_owned_fields_are_never_verifie
     foreign["kind"] = json!("foreignRadioManagement");
     let server = MockServer::start(vec![
         json_reply(&before),
+        json_reply(&before),
         Reply::empty(204),
         json_reply(&foreign),
     ]);
@@ -1438,6 +1455,7 @@ async fn mismatched_resource_identity_and_missing_owned_fields_are_never_verifie
         .remove("channels");
     let server = MockServer::start(vec![
         json_reply(&before),
+        json_reply(&before),
         Reply::empty(204),
         json_reply(&missing),
     ]);
@@ -1467,6 +1485,7 @@ async fn mismatched_resource_identity_and_missing_owned_fields_are_never_verifie
     let mut foreign_ap = ap_radio("AP27");
     foreign_ap["id"] = json!("different-opaque-id");
     let server = MockServer::start(vec![
+        inventory(vec![before.clone()]),
         inventory(vec![before]),
         Reply::empty(204),
         inventory(vec![foreign_ap]),
@@ -1501,6 +1520,7 @@ async fn foreign_acknowledgment_and_http_failure_each_make_one_put_and_never_ver
     let ack = json!({"id":"some-other-resource","kind":"radioManagement"});
     let server = MockServer::start(vec![
         json_reply(&before),
+        json_reply(&before),
         Reply::json(200, serde_json::to_vec(&ack).unwrap()),
         json_reply(&before),
     ]);
@@ -1531,6 +1551,7 @@ async fn foreign_acknowledgment_and_http_failure_each_make_one_put_and_never_ver
 
     let _clock = keep_clock_paused().await;
     let server = MockServer::start(vec![
+        json_reply(&before),
         json_reply(&before),
         Reply::json(500, b"write rejected response-secret".to_vec()),
         json_reply(&before),
@@ -1596,6 +1617,7 @@ async fn plans_results_and_errors_redact_secrets_but_full_put_keeps_opaque_serve
     let mut readback = desired.clone();
     readback["opaqueSiteField"]["secret"] = json!("readback-secret");
     let server = MockServer::start(vec![
+        json_reply(&before),
         json_reply(&before),
         Reply::empty(204),
         json_reply(&readback),

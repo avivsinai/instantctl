@@ -259,6 +259,12 @@ PUT preparation: select the object from complete inventory, preserve other field
 send it once, and verify fresh readback. A single monotonic deadline bounds
 the write and its readback polling.
 
+A full-object update reads the object again after the confirmation and changes
+only the requested fields of that copy, so a change that someone else made to
+the rest of the object stays. If a requested field itself changed after the
+plan, the command refuses with exit 2 and sends nothing. The portal has no
+version check, so a change between this read and the PUT can still be lost.
+
 Device reservations require consistent inventory and DHCP-scope state, a usable
 address within the subnet (or its DHCP pool when a DHCP gateway is reported),
 and no conflicting reservation,
@@ -282,7 +288,14 @@ successful request with matching readback is `verified`. A successful request
 without matching readback is `unverified` (exit 6). A failed request with
 matching readback is `request_failed_state_matches` and still exits nonzero;
 the observation does not erase the request failure. Failed requests retain
-their safe error details.
+their safe error details. When the portal rejects a request (4xx, except 408 and
+429), the state is read back once. Other failures can have taken effect, so
+readback continues until the timeout.
+
+`request_attempted` is false when the command stopped before it sent a change.
+Then there is no readback: the outcome is `failed` with the reason in
+`request_error`, or `unchanged` (exit 0) when the portal already had the
+requested state, for example a site that is already deleted.
 
 `policy list` and `policy show <id-or-exact-name>` inspect the complete policy
 collection. They require the site's `policies` capability. Unknown policy fields

@@ -117,7 +117,7 @@ impl Day {
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum Schedule {
     Off,
     Always,
@@ -128,14 +128,14 @@ pub enum Schedule {
     },
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum Bandwidth {
     Off,
     PerClient { download: u64, upload: u64 },
     PerNetwork { download: u64, upload: u64 },
 }
 
-#[derive(Default, Debug)]
+#[derive(Clone, Default, Debug)]
 pub struct Patch {
     pub name: Option<String>,
     pub enabled: Option<bool>,

@@ -9,7 +9,7 @@ use super::Client;
 use crate::{
     Error, ErrorKind, TokenSource,
     inventory::{inventory_elements, inventory_path},
-    mutation::{Outcome, Report},
+    mutation::{Outcome, Report, send_once},
     site::Resource,
 };
 
@@ -51,22 +51,27 @@ impl<'a, T: TokenSource> BridgePriorityAction<'a, T> {
             "/sites/{}/spanningTree?action=computeDevicesBridgePriority",
             self.site
         );
-        let request_error = match timeout_at(deadline, self.client.create(&path, &json!({}))).await
-        {
-            Ok(result) => result.err(),
-            Err(_) => Some(unknown("bridge priority request timed out")),
-        };
+        let (request_error, request_attempted) = send_once(
+            deadline,
+            unknown("bridge priority request timed out"),
+            async { self.client.create(&path, &json!({})).await.map(|_| ()) },
+        )
+        .await;
         let mut report = Report {
             outcome: if request_error.is_some() {
                 Outcome::Failed
             } else {
                 Outcome::Unverified
             },
+            request_attempted,
             observed: None,
             readback_attempts: 0,
             request_error,
             readback_error: None,
         };
+        if !request_attempted {
+            return Ok(report);
+        }
         if Instant::now() < deadline {
             report.readback_attempts = 1;
             match timeout_at(deadline, priorities(self.client, self.site)).await {

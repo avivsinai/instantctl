@@ -82,6 +82,7 @@ async fn window_update_puts_full_object_and_verifies_only_patched_fields() {
     let mut after = sent.clone();
     after["vendorConfig"]["mode"] = json!("changed-by-server");
     let server = MockServer::start(vec![
+        reply(before.clone()),
         reply(before),
         reply(json!({"kind":"maintenance"})),
         reply(after),
@@ -113,23 +114,23 @@ async fn window_update_puts_full_object_and_verifies_only_patched_fields() {
     assert_eq!(report.outcome, Outcome::Verified);
 
     let requests = server.finish();
-    assert_eq!(requests.len(), 3);
+    assert_eq!(requests.len(), 4);
     assert_request(
         &requests[0],
         "GET",
         &format!("/api/sites/{SITE}/maintenance"),
     );
     assert_request(
-        &requests[1],
+        &requests[2],
         "PUT",
         &format!("/api/sites/{SITE}/maintenance"),
     );
     assert_request(
-        &requests[2],
+        &requests[3],
         "GET",
         &format!("/api/sites/{SITE}/maintenance"),
     );
-    assert_eq!(request_json(&requests[1]), sent);
+    assert_eq!(request_json(&requests[2]), sent);
 }
 
 #[tokio::test]
@@ -310,11 +311,7 @@ async fn update_now_refuses_active_unknown_or_unavailable_state() {
 #[tokio::test(start_paused = true)]
 async fn update_now_rechecks_eligibility_before_posting() {
     let _clock = keep_clock_paused().await;
-    let server = MockServer::start(vec![
-        reply(maintenance()),
-        reply(active_maintenance()),
-        reply(active_maintenance()),
-    ]);
+    let server = MockServer::start(vec![reply(maintenance()), reply(active_maintenance())]);
     let client = make_client(&server, Duration::from_secs(2));
     let (backend, plan) = firmware::update_now(&client, SITE)
         .await
@@ -322,10 +319,11 @@ async fn update_now_rechecks_eligibility_before_posting() {
     let report = apply_readback_once(&backend, &plan, Duration::from_secs(2))
         .await
         .expect("concurrent update should become a failed action report");
-    assert_ne!(report.outcome, Outcome::Verified);
+    assert_eq!(report.outcome, Outcome::Failed);
+    assert!(!report.request_attempted);
     assert_eq!(report.error_kind(), Some(ErrorKind::Unsupported));
     let requests = server.finish();
-    assert_eq!(requests.len(), 3);
+    assert_eq!(requests.len(), 2);
     assert!(requests.iter().all(|request| request.method != "POST"));
 }
 

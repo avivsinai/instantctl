@@ -103,7 +103,6 @@ where
     let data_object = data
         .as_object_mut()
         .ok_or_else(|| anyhow::anyhow!("mutation plan must be a JSON object"))?;
-    data_object.insert("request_attempted".into(), Value::Bool(true));
     data_object.extend(report_object.clone());
 
     let status = report

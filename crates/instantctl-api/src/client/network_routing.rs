@@ -112,13 +112,9 @@ impl<T: TokenSource> ObjectResource for RoutingResource<'_, T> {
 
     async fn put_object(&self, body: &Value) -> Result<(), Error> {
         check_identity(body, &self.id)?;
-        let mut current = self.selected().await?.raw().clone();
-        // The gate read is also the latest full-object snapshot. Keep its
-        // unrelated fields if they changed while the user confirmed the plan.
-        current["isIpRoutingEnabled"] = json!(observe_routing(body, &self.id)?);
         ensure_permission(self.client, &self.site).await?;
         let path = item_path(self.client, &self.collection(), &self.id)?;
-        let response = self.client.put_full(&path, &current).await?;
+        let response = self.client.put_full(&path, body).await?;
         if response
             .get("id")
             .is_some_and(|ack| ack.as_str() != Some(self.id.as_str()))

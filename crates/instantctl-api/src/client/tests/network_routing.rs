@@ -187,7 +187,6 @@ async fn routing_apply_rechecks_live_permission_before_put() {
         permission_reply(granted_permissions()),
         collection_reply(vec![changed_network(false)]),
         permission_reply(json!({"permissions":[]})),
-        collection_reply(vec![changed_network(false)]),
     ]);
     let api = make_client(&server, Duration::from_secs(1));
     let prepared = network_routing::plan_update(&api, SITE, NETWORK_ID, true)
@@ -201,9 +200,10 @@ async fn routing_apply_rechecks_live_permission_before_put() {
     .await
     .unwrap();
     assert_eq!(report.outcome, Outcome::Failed);
+    assert!(!report.request_attempted);
     assert_eq!(report.error_kind(), Some(ErrorKind::Unsupported));
     let requests = server.finish();
-    assert_eq!(requests.len(), 5);
+    assert_eq!(requests.len(), 4);
     assert!(requests.iter().all(|request| request.method != "PUT"));
 }
 

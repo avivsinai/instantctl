@@ -476,6 +476,7 @@ pub async fn update<'a, T: TokenSource>(
                 .to_owned(),
         );
     }
+    let update = patch.clone();
     SettingsMutation::prepare(
         client,
         site,
@@ -497,7 +498,7 @@ pub async fn update<'a, T: TokenSource>(
             }
             Ok(paths)
         },
-        |body| patch.apply(body),
+        move |body| update.apply(body),
     )
     .await
 }

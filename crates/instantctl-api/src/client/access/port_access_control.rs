@@ -108,12 +108,13 @@ pub async fn update<'a, T: TokenSource>(
         },
     )
     .await?;
+    let paths = patch.paths();
     SettingsMutation::prepare(
         client,
         site,
         RESOURCE,
-        |_| Ok(patch.paths()),
-        |body| patch.apply(body),
+        |_| Ok(paths),
+        move |body| patch.apply(body),
     )
     .await
 }

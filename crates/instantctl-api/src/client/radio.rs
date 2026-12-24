@@ -357,6 +357,7 @@ async fn prepare<'a, T: TokenSource>(
     paths.sort_unstable();
     paths.dedup();
     let expected_identity = identity(&original);
+    let owned = paths.clone();
     let observe = move |body: &Value| -> Result<Value, Error> {
         if identity(body) != expected_identity {
             return Err(unknown("radio resource identity changed during readback"));
@@ -368,8 +369,18 @@ async fn prepare<'a, T: TokenSource>(
                 .collect(),
         ))
     };
-    let (backend, plan) = FullObjectPut::prepare(resource, original, observe, |value| {
-        *value = body;
+    let (backend, plan) = FullObjectPut::prepare(resource, original, observe, move |value| {
+        for path in &owned {
+            let (parent, field) = path.rsplit_once('/').unwrap_or(("", path));
+            let parent = value
+                .pointer_mut(parent)
+                .and_then(Value::as_object_mut)
+                .ok_or_else(|| unknown("radio configuration is missing"))?;
+            match body.pointer(path) {
+                Some(desired) => parent.insert(field.to_owned(), desired.clone()),
+                None => parent.remove(field),
+            };
+        }
         Ok(())
     })?;
     Ok(Prepared {

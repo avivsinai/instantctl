@@ -227,11 +227,11 @@ pub async fn set_window<'a, T: TokenSource>(
         current,
         observe,
         move |body| {
-            if let Some(day) = patch.day {
-                body["day"] = Value::String(day);
+            if let Some(day) = &patch.day {
+                body["day"] = json!(day);
             }
-            if let Some(time) = patch.start_time {
-                body["startTime"] = Value::String(time);
+            if let Some(time) = &patch.start_time {
+                body["startTime"] = json!(time);
             }
             if let Some(delay) = patch.update_delay_in_days {
                 body["updateDelayInDays"] = json!(delay);

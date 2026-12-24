@@ -331,7 +331,7 @@ impl<'a, T: TokenSource> SharedServicesMutation<'a, T> {
             resource,
             body,
             configuration_state as fn(&Value) -> Result<State, Error>,
-            |body| {
+            move |body| {
                 body["isSharedServicesEnabled"] = json!(enabled);
                 Ok(())
             },

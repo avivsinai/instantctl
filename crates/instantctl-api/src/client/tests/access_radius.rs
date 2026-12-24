@@ -197,6 +197,7 @@ async fn update_puts_full_profile_preserves_opaque_fields_and_rotates_both_secre
     let server = MockServer::start(vec![
         reply_json(json!({"capabilities":["radius-nas-ip-address"]})),
         reply_json(radius_payload(vec![before.clone()])),
+        reply_json(radius_payload(vec![before.clone()])),
         reply_json(json!({"id":PROFILE_ID})),
         reply_json(radius_payload(vec![after])),
     ]);
@@ -216,7 +217,7 @@ async fn update_puts_full_profile_preserves_opaque_fields_and_rotates_both_secre
     assert!(!format!("{plan:?} {report:?}").contains(NEW_SECRET));
 
     let requests = server.finish();
-    assert_eq!(requests.len(), 4);
+    assert_eq!(requests.len(), 5);
     assert_request(
         &requests[0],
         "GET",
@@ -228,16 +229,16 @@ async fn update_puts_full_profile_preserves_opaque_fields_and_rotates_both_secre
         &format!("/api/sites/{SITE}/radiusProfiles"),
     );
     assert_request(
-        &requests[2],
+        &requests[3],
         "PUT",
         &format!("/api/sites/{SITE}/radiusProfiles/{PROFILE_ID}"),
     );
     assert_request(
-        &requests[3],
+        &requests[4],
         "GET",
         &format!("/api/sites/{SITE}/radiusProfiles"),
     );
-    let sent = request_json(&requests[2]);
+    let sent = request_json(&requests[3]);
     assert_eq!(sent["primaryServer"]["sharedSecret"], NEW_SECRET);
     assert_eq!(
         sent["primaryServer"]["serverExtension"],
@@ -567,6 +568,7 @@ async fn masked_secret_readback_does_not_claim_verified_secret_rotation() {
     let after = masked.clone();
     let server = MockServer::start(vec![
         reply_json(radius_payload(vec![before.clone()])),
+        reply_json(radius_payload(vec![before.clone()])),
         reply_json(json!({"id":PROFILE_ID})),
         reply_json(radius_payload(vec![after])),
     ]);
@@ -589,7 +591,7 @@ async fn masked_secret_readback_does_not_claim_verified_secret_rotation() {
     assert_eq!(report.error_kind(), Some(ErrorKind::Unverified));
     assert!(!format!("{plan:?} {report:?}").contains(NEW_SECRET));
     let requests = server.finish();
-    assert_eq!(requests.len(), 3, "masked mismatch must not retry the PUT");
+    assert_eq!(requests.len(), 4, "masked mismatch must not retry the PUT");
     assert_eq!(
         requests
             .iter()
@@ -673,6 +675,7 @@ async fn pac_update_preserves_full_object_rotates_primary_and_secondary_secrets_
     after["radiusServerSecondary"]["sharedSecret"] = json!("secondary-new-secret");
     let server = MockServer::start(vec![
         reply_json(before.clone()),
+        reply_json(before.clone()),
         reply_json(json!({"kind":"portAccessControlSettings"})),
         reply_json(after),
     ]);
@@ -693,23 +696,23 @@ async fn pac_update_preserves_full_object_rotates_primary_and_secondary_secrets_
     assert_eq!(report.outcome, Outcome::Verified);
     assert!(!format!("{report:?}").contains(NEW_SECRET));
     let requests = server.finish();
-    assert_eq!(requests.len(), 3);
+    assert_eq!(requests.len(), 4);
     assert_request(
         &requests[0],
         "GET",
         &format!("/api/sites/{SITE}/portAccessControlSettings"),
     );
     assert_request(
-        &requests[1],
+        &requests[2],
         "PUT",
         &format!("/api/sites/{SITE}/portAccessControlSettings"),
     );
     assert_request(
-        &requests[2],
+        &requests[3],
         "GET",
         &format!("/api/sites/{SITE}/portAccessControlSettings"),
     );
-    let sent = request_json(&requests[1]);
+    let sent = request_json(&requests[2]);
     assert_eq!(sent["kind"], "portAccessControlSettings");
     assert_eq!(sent["radiusServerPrimary"]["sharedSecret"], NEW_SECRET);
     assert_eq!(
@@ -787,6 +790,7 @@ async fn pac_false_patch_sends_the_full_object_and_missing_readback_stays_unveri
     before["isRadiusAccountingEnabled"] = json!(true);
     let after = pac_settings();
     let server = MockServer::start(vec![
+        reply_json(before.clone()),
         reply_json(before),
         reply_json(json!({"kind":"portAccessControlSettings"})),
         reply_json(after),
@@ -807,18 +811,19 @@ async fn pac_false_patch_sends_the_full_object_and_missing_readback_stays_unveri
         .unwrap();
     assert_eq!(report.outcome, Outcome::Verified);
     let requests = server.finish();
-    assert_eq!(requests.len(), 3);
+    assert_eq!(requests.len(), 4);
     assert_eq!(
-        request_json(&requests[1])["isRadiusAccountingEnabled"],
+        request_json(&requests[2])["isRadiusAccountingEnabled"],
         false
     );
     assert_eq!(
-        request_json(&requests[1])["vendorExtension"]["retain"],
+        request_json(&requests[2])["vendorExtension"]["retain"],
         true
     );
 
     let gate = Arc::new(ResponseGate::default());
     let server = MockServer::start(vec![
+        reply_json(pac_settings()),
         reply_json(pac_settings()),
         reply_json(json!({"kind":"portAccessControlSettings"})),
         Reply::json(503, b"readback unavailable".to_vec()).gated(&gate),
@@ -868,6 +873,7 @@ async fn pac_rejects_foreign_ack_and_reports_readback_mismatch_without_retry() {
     mismatching["isRadiusAccountingEnabled"] = json!(false);
     let server = MockServer::start(vec![
         reply_json(pac_settings()),
+        reply_json(pac_settings()),
         reply_json(json!({"id":"foreign-id","kind":"portAccessControlSettings"})),
         reply_json(pac_settings()),
     ]);
@@ -886,9 +892,10 @@ async fn pac_rejects_foreign_ack_and_reports_readback_mismatch_without_retry() {
         .await
         .unwrap();
     assert_eq!(report.outcome, Outcome::Failed);
-    assert_eq!(server.finish().len(), 3);
+    assert_eq!(server.finish().len(), 4);
 
     let server = MockServer::start(vec![
+        reply_json(pac_settings()),
         reply_json(pac_settings()),
         reply_json(json!({"kind":"portAccessControlSettings"})),
         reply_json(mismatching),
@@ -909,7 +916,7 @@ async fn pac_rejects_foreign_ack_and_reports_readback_mismatch_without_retry() {
         .unwrap();
     assert_eq!(report.outcome, Outcome::Unverified);
     let requests = server.finish();
-    assert_eq!(requests.len(), 3);
+    assert_eq!(requests.len(), 4);
     assert_eq!(
         requests
             .iter()
@@ -1022,6 +1029,7 @@ async fn supplied_unmasked_secret_replaces_a_get_mask_and_requires_unmasked_read
     let mut after = before.clone();
     after["primaryServer"]["sharedSecret"] = json!(NEW_SECRET);
     let server = MockServer::start(vec![
+        reply_json(radius_payload(vec![before.clone()])),
         reply_json(radius_payload(vec![before])),
         reply_json(json!({"id":PROFILE_ID})),
         reply_json(radius_payload(vec![after])),
@@ -1043,9 +1051,9 @@ async fn supplied_unmasked_secret_replaces_a_get_mask_and_requires_unmasked_read
         .unwrap();
     assert_eq!(report.outcome, Outcome::Verified);
     let requests = server.finish();
-    assert_eq!(requests.len(), 3);
+    assert_eq!(requests.len(), 4);
     assert_eq!(
-        request_json(&requests[1])["primaryServer"]["sharedSecret"],
+        request_json(&requests[2])["primaryServer"]["sharedSecret"],
         NEW_SECRET
     );
     assert!(!format!("{plan:?} {report:?}").contains(NEW_SECRET));
@@ -1053,6 +1061,7 @@ async fn supplied_unmasked_secret_replaces_a_get_mask_and_requires_unmasked_read
     let mut masked = pac_settings();
     masked["radiusServerPrimary"]["sharedSecret"] = json!("********");
     let server = MockServer::start(vec![
+        reply_json(masked.clone()),
         reply_json(masked.clone()),
         reply_json(json!({"kind":"portAccessControlSettings"})),
         reply_json(masked),
@@ -1078,9 +1087,9 @@ async fn supplied_unmasked_secret_replaces_a_get_mask_and_requires_unmasked_read
         Value::Null
     );
     let requests = server.finish();
-    assert_eq!(requests.len(), 3);
+    assert_eq!(requests.len(), 4);
     assert_eq!(
-        request_json(&requests[1])["radiusServerPrimary"]["sharedSecret"],
+        request_json(&requests[2])["radiusServerPrimary"]["sharedSecret"],
         NEW_SECRET
     );
 }

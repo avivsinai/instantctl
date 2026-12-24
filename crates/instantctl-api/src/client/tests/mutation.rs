@@ -362,3 +362,32 @@ async fn failed_action_with_mismatching_readback_remains_failed() {
         1
     );
 }
+
+#[tokio::test(start_paused = true)]
+async fn rejected_write_is_read_back_once_and_reported_at_once() {
+    let _clock = keep_clock_paused().await;
+    let server = MockServer::start(vec![
+        Reply::json(200, inventory(false)),
+        Reply::json(403, b"forbidden".to_vec()),
+        Reply::json(200, inventory(false)),
+    ]);
+    let client = make_client(&server, Duration::from_secs(1));
+    let (locator, plan) = Locator::plan(&client, SITE, DEVICE_ID, true)
+        .await
+        .unwrap_or_else(|error| panic!("locator planning should succeed: {error}"));
+    let started = tokio::time::Instant::now();
+    let report = apply_readback_once(&locator, &plan, Duration::from_secs(15))
+        .await
+        .expect("rejected request still has a report");
+
+    assert_eq!(
+        started.elapsed(),
+        Duration::ZERO,
+        "a rejected write must not wait for the mutation timeout"
+    );
+    assert_eq!(report.outcome, Outcome::Failed);
+    assert_eq!(report.error_kind(), Some(ErrorKind::Auth));
+    assert_eq!(report.observed, Some(false));
+    assert_eq!(report.readback_attempts, 1);
+    assert_eq!(server.finish().len(), 3);
+}
