@@ -22,6 +22,8 @@ Changes to this project are recorded here.
   It also refuses a client that is powered by a device that is not a switch.
 - Port and LAG writes, and `client power-cycle`, now warn on stderr when a
   static token is used, because the saved protected ports are not applied then.
+- A network failure before the token request no longer marks the saved login as
+  spent, so the next command can refresh it without a new `auth login`.
 
 ## [0.1.8] - 2026-12-16
 

@@ -355,6 +355,8 @@ impl<S: CredentialStore + 'static> RefreshingTokenSource<S> {
                         None,
                     ));
                 }
+                // A failure here did not send the token, so it must stay usable.
+                sso.load_config().await.map_err(Error::from)?;
                 // A failed final save or process exit must not leave a reusable
                 // old token. Commit this intent in the same durable store first.
                 credential.refresh_pending = true;

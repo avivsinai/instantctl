@@ -157,6 +157,11 @@ impl SsoClient {
             .await
     }
 
+    /// Load the SSO settings, so that `refresh` sends only the token request.
+    pub(crate) async fn load_config(&self) -> Result<(), SsoError> {
+        self.config().await.map(|_| ())
+    }
+
     pub async fn login(
         &self,
         username: &str,
