@@ -4,6 +4,18 @@ Changes to this project are recorded here.
 
 ## [Unreleased]
 
+### Changed
+- `port set` takes the port profile as `--port-profile`. Replace `--profile` in
+  scripts: it now selects only the saved credential profile.
+
+### Fixed
+- `--profile` no longer selects both a saved login and a port profile in
+  `port set`, so `--profile work port set ...` changes only the port settings
+  that you name.
+- `port mirror` with `--destination`, `--sources`, or `--network` but without
+  `--enabled` is a usage error. It no longer turns mirroring off and reports
+  success.
+
 ## [0.1.8] - 2026-12-16
 
 Source-only maintenance release.
