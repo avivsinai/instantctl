@@ -20,7 +20,7 @@ pub struct SetArgs {
     pub enabled: Option<bool>,
     /// Port profile ID or exact unique name.
     #[arg(long)]
-    pub profile: Option<String>,
+    pub port_profile: Option<String>,
     #[arg(long)]
     pub poe_schedule: Option<bool>,
     #[arg(long, value_enum)]
@@ -84,6 +84,7 @@ pub struct ConnectivityArgs {
 #[derive(Debug, ClapArgs)]
 pub struct MirrorArgs {
     pub device: String,
+    /// Turn mirroring on. Without this flag, the command turns mirroring off.
     #[arg(long)]
     pub enabled: bool,
     #[arg(long,value_parser=clap::value_parser!(u64).range(1..))]
@@ -119,7 +120,7 @@ pub async fn run_set(args: SetArgs, context: &CommandContext) -> anyhow::Result<
     let patch = PortPatch {
         name: args.name,
         enabled: args.enabled,
-        profile: args.profile,
+        profile: args.port_profile,
         poe_schedule: args.poe_schedule,
         poe_mode: args.poe_mode.map(|v| {
             match v {

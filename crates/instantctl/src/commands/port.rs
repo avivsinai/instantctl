@@ -50,7 +50,7 @@ impl Args {
             Command::Set(args) => {
                 if args.name.is_none()
                     && args.enabled.is_none()
-                    && args.profile.is_none()
+                    && args.port_profile.is_none()
                     && args.poe_schedule.is_none()
                     && args.poe_mode.is_none()
                     && args.poe_priority.is_none()
@@ -59,7 +59,7 @@ impl Args {
                 {
                     return Err(Error::new(
                         ErrorKind::Usage,
-                        "port set requires a configuration option",
+                        "port set requires a configuration option; use --port-profile to assign a port profile",
                     ));
                 }
                 args.options.preflight(context.token_source)
