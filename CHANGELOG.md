@@ -9,7 +9,7 @@ Changes to this project are recorded here.
   scripts: it now selects only the saved credential profile. The old form is
   not refused when another port option is present, and then it assigns no port
   profile.
-- An update that changes nothing sends no write. It reports the new outcome
+- A full-object update (PUT) that changes nothing sends no write. It reports the new outcome
   `unchanged` with `request_attempted: false` and exits 0.
 
 ### Fixed

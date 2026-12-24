@@ -115,7 +115,7 @@ instantctl --site <site-uuid> stack show <stack-id-or-name>
 
 Lifecycle commands print a plan by default. Creation and cloning require a
 country explicitly listed by the public country endpoint and a known IANA
-timezone. The request includes no devices or gateways. Apply sends one write;
+timezone. The request includes no devices or gateways. Apply sends at most one write;
 creation readback uses only the UUID returned by the server. Rename preserves
 the fresh administration object and changes only its name. Every deletion,
 including a default site, requires both `--yes` and its exact current name in
@@ -186,7 +186,7 @@ reported capabilities. Power bounds use the portal's band-specific choices,
 not measured EIRP. Specific AP settings require a known sufficient-power state;
 mesh uplinks cannot override 5 or 6 GHz settings. A mapping-capable AP can
 configure only bands enabled by its effective mapping. Updates preserve the
-full fetched object, send one PUT with
+full fetched object, send at most one PUT with
 `--apply`, and verify the requested configuration fields through fresh readback.
 This verification does not prove RF coverage or configuration synchronization.
 
