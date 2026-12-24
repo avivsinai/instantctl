@@ -155,6 +155,17 @@ fn cycle_has_no_force_override_and_invalid_ports_are_usage() {
     }
 }
 #[test]
+fn credential_profile_is_not_a_port_setting() {
+    let args = ["--profile", "work", "port", "set", "Switch", "1"];
+    let e = error(cli(&args));
+    assert_eq!(e["kind"], "usage", "{args:?}: {e}");
+    assert!(e["message"].as_str().unwrap().contains("--port-profile"));
+
+    let args = [&args[..], &["--port-profile", "Cameras"]].concat();
+    let e = error(cli(&args));
+    assert_eq!(e["kind"], "config", "{args:?}: {e}");
+}
+#[test]
 fn port_help_exposes_feature_commands() {
     let output = cli(&["port", "--help"]);
     assert!(output.status.success());

@@ -621,6 +621,33 @@ async fn mirror_preserves_unknown_fields_and_translates_faceplate_numbers() {
     );
 }
 #[tokio::test]
+async fn mirror_ports_or_network_without_enabled_are_a_usage_error() {
+    for (destination, sources, network) in [
+        (Some(3), vec![], None),
+        (None, vec![1], None),
+        (None, vec![], Some("network-1".to_owned())),
+    ] {
+        let server = MockServer::start(vec![inv(device())]);
+        let api = make_client(&server, Duration::from_secs(1));
+        let patch = MirrorPatch {
+            enabled: false,
+            destination,
+            sources,
+            network,
+            direction: "both".into(),
+        };
+        let error = plan_mirror(&api, SITE, MAC, patch.clone(), false)
+            .await
+            .err();
+        assert_eq!(
+            error.map(|error| error.kind),
+            Some(ErrorKind::Usage),
+            "planned to disable mirroring: {patch:?}"
+        );
+        assert!(server.finish().is_empty());
+    }
+}
+#[tokio::test]
 async fn disabling_active_mirror_refuses_unknown_previous_port_identities() {
     for (field, value) in [
         ("sourcePortNumbers", json!("unknown")),

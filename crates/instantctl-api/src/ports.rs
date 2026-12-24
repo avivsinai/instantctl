@@ -780,6 +780,13 @@ pub async fn plan_mirror<'a, T: TokenSource>(
             "enabled mirroring requires a destination and exactly one source type",
         ));
     }
+    if !patch.enabled
+        && (patch.destination.is_some() || !patch.sources.is_empty() || patch.network.is_some())
+    {
+        return Err(usage(
+            "a mirror destination, source ports, or network requires --enabled",
+        ));
+    }
     let (resource, device, _) = DeviceResource::resolve(client, site, selector).await?;
     switch(&device)?;
     if device
