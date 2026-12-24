@@ -75,6 +75,18 @@ pub async fn run(
         site::read::check_site(context)?;
         resolved = context.resolve_profile_default().await?;
         &resolved
+    } else if checks_protected_ports(&command) {
+        // Load the token first, so that a bad token reports only its own error.
+        resolved = context.resolve_profile_default().await?;
+        output::write_data(
+            &mut std::io::stderr().lock(),
+            context.format,
+            &serde_json::json!({
+                "kind": "warning",
+                "message": "saved protected ports are not applied with a static token; only uplink and LAG ports are guarded",
+            }),
+        )?;
+        &resolved
     } else {
         context
     };
@@ -139,6 +151,33 @@ fn uses_selected_site(command: &Command) -> bool {
                 | site::Command::Clone(_)
                 | site::Command::Country
         ),
+        _ => false,
+    }
+}
+
+/// Writes that refuse the protected ports of the saved profile.
+fn checks_protected_ports(command: &Command) -> bool {
+    match command {
+        Command::Client(args) => matches!(args.command, client::Command::PowerCycle { .. }),
+        Command::Lag(args) => !matches!(args.command, lag::Command::List { .. }),
+        Command::Port(args) => match &args.command {
+            port::Command::Set(_)
+            | port::Command::PowerCycle(_)
+            | port::Command::CableTest(_)
+            | port::Command::Mirror(_) => true,
+            port::Command::Profile(args) => matches!(
+                args.command,
+                port_settings::ProfileCommand::Set { .. }
+                    | port_settings::ProfileCommand::Remove { .. }
+            ),
+            port::Command::PoeSchedule(args) => {
+                matches!(args.command, port_settings::ScheduleCommand::Set { .. })
+            }
+            port::Command::Eee(args) => {
+                matches!(args.command, port_settings::EeeCommand::Set { .. })
+            }
+            _ => false,
+        },
         _ => false,
     }
 }

@@ -24,7 +24,7 @@ pub enum Command {
     },
     /// Change selected port settings using a full device update.
     Set(super::port_actions::SetArgs),
-    /// Cycle power for one attached powered client (never an uplink or LAG port).
+    /// Cycle power for one attached powered client (never an uplink, LAG, or protected port).
     #[command(alias = "cycle")]
     PowerCycle(super::port_actions::PortActionArgs),
     /// Find the switch port for a client name, MAC, or IP address.

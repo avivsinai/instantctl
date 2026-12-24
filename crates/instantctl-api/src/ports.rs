@@ -201,6 +201,22 @@ fn guard_port(
     }
     Ok(())
 }
+/// Apply the `plan_power_cycle` guard to a port known by its API identity.
+pub(crate) async fn guard_power_cycle<T: TokenSource>(
+    client: &Client<T>,
+    site: &str,
+    device_id: &str,
+    api_port: u64,
+) -> Result<(), Error> {
+    let inventory = client.get(&inventory_path(site)?).await?;
+    let device = select_device_by_id(&inventory, device_id)?;
+    switch(device)?;
+    let port = ports(device)?
+        .iter()
+        .find(|p| p["portNumber"] == api_port)
+        .ok_or_else(|| unknown("attached port is absent from inventory"))?;
+    guard_port(device, port, client.protected_ports(), false, true)
+}
 pub(crate) fn guard_faceplate(
     device: &Value,
     faceplate: u64,

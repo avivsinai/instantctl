@@ -17,6 +17,11 @@ Changes to this project are recorded here.
 - `port mirror` with `--destination`, `--sources`, or `--network` but without
   `--enabled` is a usage error. It no longer turns mirroring off and reports
   success.
+- `client power-cycle` now refuses uplink, LAG, and saved protected ports, as
+  `port power-cycle` does. It checks the port again just before the request.
+  It also refuses a client that is powered by a device that is not a switch.
+- Port and LAG writes, and `client power-cycle`, now warn on stderr when a
+  static token is used, because the saved protected ports are not applied then.
 
 ## [0.1.8] - 2026-12-16
 

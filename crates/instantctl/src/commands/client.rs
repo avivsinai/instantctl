@@ -65,7 +65,7 @@ pub enum Command {
         #[command(subcommand)]
         command: WatchlistCommand,
     },
-    /// Start a client power cycle.
+    /// Start a client power cycle (never through an uplink, LAG, or protected port).
     PowerCycle {
         id: String,
         #[command(flatten)]

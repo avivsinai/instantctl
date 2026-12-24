@@ -11,6 +11,7 @@ const SITE: &str = "123e4567-e89b-12d3-a456-426614174000";
 const CLIENT_ID: &str = "client-1";
 const MAC: &str = "aa:bb:cc:dd:ee:ff";
 const OTHER_MAC: &str = "bb:cc:dd:ee:ff:00";
+const SWITCH_MAC: &str = "11:22:33:44:55:66";
 const NAME: &str = "Desk laptop";
 
 fn client_summary(extra: Value) -> Value {
@@ -478,12 +479,24 @@ async fn watchlist_requires_known_capability_and_current_state() {
 #[tokio::test(start_paused = true)]
 async fn power_cycle_requires_one_eligible_port_and_never_claims_success_without_readback() {
     let _clock = keep_clock_paused().await;
-    let eligible = json!({"connectedToPorts":[{"deviceId":"switch-1","portNumber":7,
+    let eligible = json!({"connectedToPorts":[{"deviceId":SWITCH_MAC,"portNumber":7,
         "isPoweredByPort":true,"isPowerCyclable":true,"isPowerCycling":false}]});
-    let cycled = json!({"connectedToPorts":[{"deviceId":"switch-1","portNumber":7,
+    let cycled = json!({"connectedToPorts":[{"deviceId":SWITCH_MAC,"portNumber":7,
         "isPoweredByPort":true,"isPowerCyclable":true,"isPowerCycling":true}]});
+    let switch = Reply::json(
+        200,
+        serde_json::to_vec(&json!({"kind":"resourceList","totalCount":1,
+            "matchingFilterCount":1,"pendingAvailability":null,"elements":[{
+                "id":SWITCH_MAC,"macAddress":SWITCH_MAC,"name":"Switch","deviceType":"switch",
+                "ethernetPorts":[{"portNumber":7,"faceplatePortNumber":8,"isUplink":false,
+                    "isDedicatedUplink":false,"trunkNumber":null}]}]}))
+        .unwrap(),
+    );
     let server = MockServer::start(vec![
         Reply::json(200, summaries(vec![client_summary(eligible.clone())])),
+        switch.clone(),
+        Reply::json(200, summaries(vec![client_summary(eligible.clone())])),
+        switch.clone(),
         Reply::empty(204),
         Reply::json(200, summaries(vec![client_summary(cycled)])),
     ]);
@@ -511,16 +524,19 @@ async fn power_cycle_requires_one_eligible_port_and_never_claims_success_without
         Outcome::Verified
     );
     let requests = server.finish();
-    assert_eq!(requests.len(), 3);
+    assert_eq!(requests.len(), 6);
     assert_request(
-        &requests[1],
+        &requests[4],
         "POST",
         &format!("/api/sites/{SITE}/clientDetails/{CLIENT_ID}?action=powerCycle"),
     );
-    assert_eq!(request_json(&requests[1]), json!({}));
+    assert_eq!(request_json(&requests[4]), json!({}));
 
     let unchanged = MockServer::start(vec![
         Reply::json(200, summaries(vec![client_summary(eligible.clone())])),
+        switch.clone(),
+        Reply::json(200, summaries(vec![client_summary(eligible.clone())])),
+        switch,
         Reply::empty(204),
         Reply::json(200, summaries(vec![client_summary(eligible)])),
     ]);
@@ -549,7 +565,7 @@ async fn power_cycle_requires_one_eligible_port_and_never_claims_success_without
     );
 
     let unknown_eligibility = client_summary(json!({"connectedToPorts":[{
-        "deviceId":"switch-1","portNumber":7,"isPoweredByPort":true,"isPowerCycling":false
+        "deviceId":SWITCH_MAC,"portNumber":7,"isPoweredByPort":true,"isPowerCycling":false
     }]}));
     let server = MockServer::start(vec![Reply::json(200, summaries(vec![unknown_eligibility]))]);
     let client = make_client(&server, Duration::from_secs(1));
