@@ -28,7 +28,6 @@ pub enum Arg {
 pub enum Filter {
     Any,
     PositivePort,
-    WiredAllowlistEligiblePort,
 }
 
 const fn read(path: &'static str, args: &'static [Arg]) -> Entry {
@@ -58,14 +57,6 @@ const fn first_positive_port(field: &'static str) -> Arg {
         source: "port list",
         field,
         filter: Filter::PositivePort,
-    }
-}
-
-const fn first_allowlist_port(field: &'static str) -> Arg {
-    Arg::First {
-        source: "port list",
-        field,
-        filter: Filter::WiredAllowlistEligiblePort,
     }
 }
 
@@ -157,13 +148,9 @@ pub const ENTRIES: &[Entry] = &[
         "device replacement-candidates",
         &[first("device list", "mac")],
     ),
-    read(
+    exclude(
         "device allowlist",
-        &[
-            first_allowlist_port("Device"),
-            Arg::Literal("--port"),
-            first_allowlist_port("Port"),
-        ],
+        "needs a port that the portal allows to have an allow list; read it by hand",
     ),
     read("client list", &[]),
     read("client show", &[first("client list", "mac")]),
