@@ -4,6 +4,7 @@ Changes to this project are recorded here.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-25
 ### Changed
 - `port set` takes the port profile as `--port-profile`. Replace `--profile` in
   scripts: it now selects only the saved credential profile. The old form is
@@ -58,6 +59,7 @@ Changes to this project are recorded here.
 - A write that stops because the portal gave an ID that cannot be used in a route
   reports `request_attempted: false` at once. It said `true` and read the state
   back until the timeout.
+
 
 ## [0.1.8] - 2026-12-16
 
