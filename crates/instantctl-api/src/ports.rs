@@ -467,30 +467,13 @@ fn observe_port(device: &Value, api: u64, keys: &[&str]) -> Result<Value, Error>
     }
     Ok(Value::Object(state))
 }
-pub async fn plan_port_set<'a, T: TokenSource>(
-    client: &'a Client<T>,
-    site: &str,
-    selector: &str,
-    faceplate: u64,
-    patch: PortPatch,
-    force: bool,
-) -> Result<Prepared<impl Mutation<State = Value> + 'a>, Error> {
-    let mut fields = patch.fields()?;
-    let (resource, device, _) = DeviceResource::resolve(client, site, selector).await?;
-    switch(&device)?;
-    let port = select_port(&device, faceplate)?;
-    let protected = client.protected_ports().to_vec();
-    guard_port(&device, port, &protected, force, false)?;
-    if let Some(profile) = &patch.profile {
-        let selected =
-            crate::client::port_settings::read_port_profile(client, site, profile).await?;
-        for (key, value) in &mut fields {
-            if *key == "portProfileId" {
-                *value = json!(selected.id());
-            }
-        }
-    }
-    for (key, _) in &fields {
+/// Check that every requested field is observed and supported on this port.
+fn check_settable(
+    port: &Value,
+    fields: &[(&'static str, Value)],
+    speed: Option<&str>,
+) -> Result<(), Error> {
+    for (key, _) in fields {
         let current = port
             .get(*key)
             .cloned()
@@ -528,7 +511,7 @@ pub async fn plan_port_set<'a, T: TokenSource>(
             ));
         }
     }
-    if let Some(speed) = &patch.speed_duplex
+    if let Some(speed) = speed
         && speed != "automatic"
         && !port
             .pointer("/capabilities/supportedSpeedDuplexes")
@@ -540,23 +523,90 @@ pub async fn plan_port_set<'a, T: TokenSource>(
             "port does not support requested speed/duplex",
         ));
     }
-    let api = number(port, "portNumber")?;
+    Ok(())
+}
+/// Plan the same change for one or more ports of a switch, sent in one PUT.
+pub async fn plan_port_set<'a, T: TokenSource>(
+    client: &'a Client<T>,
+    site: &str,
+    selector: &str,
+    faceplates: Vec<u64>,
+    patch: PortPatch,
+    force: bool,
+) -> Result<Prepared<impl Mutation<State = Value> + 'a>, Error> {
+    let mut fields = patch.fields()?;
+    let unique: HashSet<_> = faceplates.iter().collect();
+    if faceplates.is_empty() || unique.len() != faceplates.len() {
+        return Err(usage("port set requires one or more different ports"));
+    }
+    let (resource, device, _) = DeviceResource::resolve(client, site, selector).await?;
+    let protected = client.protected_ports().to_vec();
+    let several = faceplates.len() > 1;
+    let refusal = |face: u64, error: Error| {
+        if several {
+            Error::new(error.kind, format!("port {face}: {}", error.message))
+        } else {
+            error
+        }
+    };
+    let mut selected = Vec::new();
+    for &face in &faceplates {
+        let api = guard_faceplate(&device, face, &protected, force)
+            .map_err(|error| refusal(face, error))?;
+        selected.push((face, api));
+    }
+    if let Some(profile) = &patch.profile {
+        let profile =
+            crate::client::port_settings::read_port_profile(client, site, profile).await?;
+        for (key, value) in &mut fields {
+            if *key == "portProfileId" {
+                *value = json!(profile.id());
+            }
+        }
+    }
+    for &face in &faceplates {
+        check_settable(
+            select_port(&device, face)?,
+            &fields,
+            patch.speed_duplex.as_deref(),
+        )
+        .map_err(|error| refusal(face, error))?;
+    }
     let mut target = resource.target(&device);
-    target["port"] = json!(faceplate);
-    target["api_port_number"] = json!(api);
+    if let [(face, api)] = selected[..] {
+        target["port"] = json!(face);
+        target["api_port_number"] = json!(api);
+    } else {
+        target["ports"] = json!(faceplates);
+        target["api_port_numbers"] = selected.iter().map(|(_, api)| *api).collect();
+    }
     let keys: Vec<_> = fields.iter().map(|(key, _)| *key).collect();
+    let observed = selected.clone();
     let (backend, plan) = FullObjectPut::prepare(
         resource,
         device,
-        move |d| observe_port(d, api, &keys),
         move |d| {
-            guard_port(d, select_port(d, faceplate)?, &protected, force, false)?;
-            let row = d["ethernetPorts"]
-                .as_array_mut()
-                .and_then(|rows| rows.iter_mut().find(|p| p["portNumber"] == api))
-                .ok_or_else(|| unknown("port disappeared from prepared object"))?;
-            for (key, value) in &fields {
-                row[*key] = value.clone();
+            if let [(_, api)] = observed[..] {
+                return observe_port(d, api, &keys);
+            }
+            let mut states = serde_json::Map::new();
+            for &(face, api) in &observed {
+                states.insert(face.to_string(), observe_port(d, api, &keys)?);
+            }
+            Ok(Value::Object(states))
+        },
+        move |d| {
+            for &(face, _) in &selected {
+                guard_faceplate(d, face, &protected, force)?;
+            }
+            for &(_, api) in &selected {
+                let row = d["ethernetPorts"]
+                    .as_array_mut()
+                    .and_then(|rows| rows.iter_mut().find(|p| p["portNumber"] == api))
+                    .ok_or_else(|| unknown("port disappeared from prepared object"))?;
+                for (key, value) in &fields {
+                    row[*key] = value.clone();
+                }
             }
             Ok(())
         },

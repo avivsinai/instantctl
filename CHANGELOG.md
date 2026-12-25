@@ -11,6 +11,10 @@ Changes to this project are recorded here.
   profile.
 - A full-object update (PUT) that changes nothing sends no write. It reports the new outcome
   `unchanged` with `request_attempted: false` and exits 0.
+- `port set` takes several ports of one switch, for example `port set Switch
+  1,2,5 --enabled false`. Every port must pass every guard before the one write
+  that changes them all. The plan and the observed state then have one entry for
+  each port. Output for one port does not change.
 - The pause between readbacks grows from 0.4 to 5 seconds, so a long wait, for
   example for `device reboot`, sends far fewer requests to the portal. A power
   cycle is still read every 0.4 seconds.
