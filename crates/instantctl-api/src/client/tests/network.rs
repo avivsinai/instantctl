@@ -357,6 +357,7 @@ async fn update_uses_full_fetched_object_and_reads_the_change_back() {
         json!({"wiredNetworkName":"Updated LAN","type":"voice","vlanId":21}),
     );
     let server = MockServer::start(vec![
+        collection_reply(vec![before.clone()]),
         collection_reply(vec![before]),
         reply_json(json!({"id":NETWORK_ID,"kind":"wiredNetwork"})),
         collection_reply(vec![after.clone()]),
@@ -384,28 +385,28 @@ async fn update_uses_full_fetched_object_and_reads_the_change_back() {
         Outcome::Verified
     );
     let requests = server.finish();
-    assert_eq!(requests.len(), 3);
+    assert_eq!(requests.len(), 4);
     assert_request(
         &requests[0],
         "GET",
         &format!("/api/sites/{SITE}/wiredNetworks"),
     );
     assert_request(
-        &requests[1],
+        &requests[2],
         "PUT",
         &format!("/api/sites/{SITE}/wiredNetworks/{NETWORK_ID}"),
     );
     assert_eq!(
-        request_json(&requests[1]),
+        request_json(&requests[2]),
         after,
         "full PUT must retain fields outside the patch"
     );
     assert_eq!(
-        request_json(&requests[1])["vendorExtension"],
+        request_json(&requests[2])["vendorExtension"],
         json!({"keep":[1,"opaque"]})
     );
     assert_request(
-        &requests[2],
+        &requests[3],
         "GET",
         &format!("/api/sites/{SITE}/wiredNetworks"),
     );
@@ -423,6 +424,7 @@ async fn changing_network_type_preserves_existing_access_internet_and_qos_settin
     let mut after = before.clone();
     after["type"] = json!("voice");
     let server = MockServer::start(vec![
+        collection_reply(vec![before.clone()]),
         collection_reply(vec![before]),
         reply_json(json!({"id":NETWORK_ID})),
         collection_reply(vec![after.clone()]),
@@ -447,8 +449,8 @@ async fn changing_network_type_preserves_existing_access_internet_and_qos_settin
         Outcome::Verified
     );
     let requests = server.finish();
-    assert_eq!(requests.len(), 3);
-    let body = request_json(&requests[1]);
+    assert_eq!(requests.len(), 4);
+    let body = request_json(&requests[2]);
     assert_eq!(body["type"], "voice");
     assert_eq!(body["isAccessRestricted"], true);
     assert_eq!(body["isInternetAllowed"], false);
@@ -504,6 +506,7 @@ async fn update_readback_mismatch_is_reported_after_exactly_one_put() {
     let before = wired(NETWORK_ID, NETWORK_NAME, 20);
     let server = MockServer::start(vec![
         collection_reply(vec![before.clone()]),
+        collection_reply(vec![before.clone()]),
         reply_json(json!({"id":NETWORK_ID})),
         collection_reply(vec![before]),
     ]);
@@ -524,7 +527,7 @@ async fn update_readback_mismatch_is_reported_after_exactly_one_put() {
         .unwrap();
     assert_eq!(report.outcome, Outcome::Unverified);
     let requests = server.finish();
-    assert_eq!(requests.len(), 3);
+    assert_eq!(requests.len(), 4);
     assert_eq!(
         requests
             .iter()
@@ -1402,6 +1405,7 @@ async fn update_dhcp_preserves_nested_fields_and_refuses_invalid_scope_or_unsupp
     after["dhcpScope"]["dns"]["customPrimaryDns"] = json!("192.0.2.53");
     after["dhcpScope"]["scopeExtension"] = json!({"retain":true});
     let server = MockServer::start(vec![
+        collection_reply(vec![before.clone()]),
         collection_reply(vec![before]),
         reply_json(json!({"id":NETWORK_ID})),
         collection_reply(vec![after.clone()]),
@@ -1431,7 +1435,7 @@ async fn update_dhcp_preserves_nested_fields_and_refuses_invalid_scope_or_unsupp
         Outcome::Verified
     );
     let requests = server.finish();
-    let body = request_json(&requests[1]);
+    let body = request_json(&requests[2]);
     assert_eq!(
         body["dhcpScope"]["ipReservations"],
         dhcp_scope()["ipReservations"]
@@ -1588,6 +1592,7 @@ async fn failed_conflict_write_is_not_retried_and_needs_readback() {
     let before = wired(NETWORK_ID, NETWORK_NAME, 20);
     let server = MockServer::start(vec![
         collection_reply(vec![before.clone()]),
+        collection_reply(vec![before.clone()]),
         Reply::json(409, br#"{"error":"conflict"}"#.to_vec()),
         collection_reply(vec![before]),
     ]);
@@ -1609,7 +1614,7 @@ async fn failed_conflict_write_is_not_retried_and_needs_readback() {
     assert_eq!(report.outcome, Outcome::Failed);
     assert_eq!(report.error_kind(), Some(ErrorKind::ClientError));
     let requests = server.finish();
-    assert_eq!(requests.len(), 3);
+    assert_eq!(requests.len(), 4);
     assert_eq!(
         requests
             .iter()
@@ -1624,6 +1629,7 @@ async fn shared_services_global_toggle_uses_full_object_and_fresh_readback() {
     let before = json!({"isSharedServicesEnabled":false,"vendorExtension":{"keep":true}});
     let after = json!({"isSharedServicesEnabled":true,"vendorExtension":{"keep":true}});
     let server = MockServer::start(vec![
+        reply_json(before.clone()),
         reply_json(before),
         reply_json(json!({})),
         reply_json(after.clone()),
@@ -1644,20 +1650,20 @@ async fn shared_services_global_toggle_uses_full_object_and_fresh_readback() {
         Outcome::Verified
     );
     let requests = server.finish();
-    assert_eq!(requests.len(), 3);
+    assert_eq!(requests.len(), 4);
     assert_request(
         &requests[0],
         "GET",
         &format!("/api/sites/{SITE}/sharedServicesConfiguration"),
     );
     assert_request(
-        &requests[1],
+        &requests[2],
         "PUT",
         &format!("/api/sites/{SITE}/sharedServicesConfiguration"),
     );
-    assert_eq!(request_json(&requests[1]), after);
+    assert_eq!(request_json(&requests[2]), after);
     assert_request(
-        &requests[2],
+        &requests[3],
         "GET",
         &format!("/api/sites/{SITE}/sharedServicesConfiguration"),
     );
@@ -1668,6 +1674,7 @@ async fn shared_services_global_disable_is_verified_and_missing_state_refuses_wr
     let before = json!({"isSharedServicesEnabled":true,"vendorExtension":{"keep":true}});
     let after = json!({"isSharedServicesEnabled":false,"vendorExtension":{"keep":true}});
     let server = MockServer::start(vec![
+        reply_json(before.clone()),
         reply_json(before),
         reply_json(json!({})),
         reply_json(after.clone()),
@@ -1684,8 +1691,8 @@ async fn shared_services_global_disable_is_verified_and_missing_state_refuses_wr
         Outcome::Verified
     );
     let requests = server.finish();
-    assert_eq!(requests.len(), 3);
-    assert_eq!(request_json(&requests[1]), after);
+    assert_eq!(requests.len(), 4);
+    assert_eq!(request_json(&requests[2]), after);
 
     let server = MockServer::start(vec![reply_json(json!({"vendorExtension":{"keep":true}}))]);
     let api = make_client(&server, Duration::from_secs(1));

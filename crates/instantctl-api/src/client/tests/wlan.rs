@@ -72,6 +72,7 @@ fn merged(mut base: Value, patch: Value) -> Value {
 
 fn update_replies(before: Value, after: Value, ack: Value) -> Vec<Reply> {
     vec![
+        Reply::json(200, collection(vec![before.clone()])),
         Reply::json(200, collection(vec![before])),
         reply_json(ack),
         Reply::json(200, collection(vec![after])),
@@ -267,24 +268,24 @@ async fn updates_cover_configuration_fields_and_preserve_unowned_wire_fields() {
             .unwrap();
         assert_eq!(report.outcome, Outcome::Verified);
         let requests = server.finish();
-        assert_eq!(requests.len(), 3);
+        assert_eq!(requests.len(), 4);
         assert_request(
             &requests[0],
             "GET",
             &format!("/api/sites/{SITE}/networksSummary"),
         );
         assert_request(
-            &requests[1],
+            &requests[2],
             "PUT",
             &format!("/api/sites/{SITE}/networksSummary/{NETWORK_ID}"),
         );
         assert_eq!(
-            request_json(&requests[1]),
+            request_json(&requests[2]),
             after,
             "PUT must preserve fetched fields outside the patch"
         );
         assert_request(
-            &requests[2],
+            &requests[3],
             "GET",
             &format!("/api/sites/{SITE}/networksSummary"),
         );
@@ -318,7 +319,7 @@ async fn updates_cover_configuration_fields_and_preserve_unowned_wire_fields() {
         Outcome::Verified
     );
     assert_eq!(
-        request_json(&server.finish()[1])["security"],
+        request_json(&server.finish()[2])["security"],
         "vendor-security-mode"
     );
 }
@@ -425,7 +426,7 @@ async fn foreign_update_ack_is_a_failed_write_even_when_readback_matches() {
     assert_eq!(report.outcome, Outcome::RequestFailedStateMatches);
     assert_eq!(report.error_kind(), Some(ErrorKind::Unverified));
     let requests = server.finish();
-    assert_eq!(requests.len(), 3);
+    assert_eq!(requests.len(), 4);
     assert_eq!(
         requests
             .iter()
@@ -440,6 +441,7 @@ async fn failed_update_is_sent_once_even_if_readback_matches() {
     let before = network(NETWORK_ID, NETWORK_NAME);
     let after = merged(before.clone(), json!({"isEnabled":false}));
     let server = MockServer::start(vec![
+        Reply::json(200, collection(vec![before.clone()])),
         Reply::json(200, collection(vec![before])),
         Reply::json(503, b"temporary failure".to_vec()),
         Reply::json(200, collection(vec![after])),
@@ -461,7 +463,7 @@ async fn failed_update_is_sent_once_even_if_readback_matches() {
         .unwrap();
     assert_eq!(report.outcome, Outcome::RequestFailedStateMatches);
     let requests = server.finish();
-    assert_eq!(requests.len(), 3);
+    assert_eq!(requests.len(), 4);
     assert_eq!(
         requests
             .iter()
@@ -508,7 +510,7 @@ async fn psk_readback_compares_the_secret_but_redacts_report_and_debug() {
             .count(),
         1
     );
-    assert_eq!(request_json(&requests[1])["preSharedKey"], SECRET_NEW);
+    assert_eq!(request_json(&requests[2])["preSharedKey"], SECRET_NEW);
 }
 
 fn template() -> Value {

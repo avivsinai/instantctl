@@ -98,7 +98,9 @@ fn normalize_secret_readback(body: &mut Value) {
     match body {
         Value::Object(fields) => {
             for (key, value) in fields {
-                if key.eq_ignore_ascii_case("sharedSecret") && masked_secret(value) {
+                // An observed state keys its fields by path.
+                let field = key.rsplit('/').next().unwrap_or(key);
+                if field.eq_ignore_ascii_case("sharedSecret") && masked_secret(value) {
                     *value = Value::Null;
                 } else {
                     normalize_secret_readback(value);
@@ -241,13 +243,12 @@ struct Resource<'a, T> {
 impl<T: TokenSource> ObjectResource for Resource<'_, T> {
     async fn read_object(&self) -> Result<Value, Error> {
         let payload = self.client.get(&self.path).await?;
-        let mut body = if let Some(id) = &self.id {
+        // Keep a masked secret as it is: `put_object` must refuse to send it.
+        Ok(if let Some(id) = &self.id {
             select(&parse(&payload)?, id)?.clone()
         } else {
             payload
-        };
-        normalize_secret_readback(&mut body);
-        Ok(body)
+        })
     }
     async fn put_object(&self, body: &Value) -> Result<(), Error> {
         require_unmasked_secrets(body)?;
@@ -271,6 +272,11 @@ impl<T: TokenSource> ObjectResource for Resource<'_, T> {
     }
 }
 type Update<'a, T> = FullObjectPut<Resource<'a, T>, State, Observe>;
+async fn read_update<T: TokenSource>(update: &Update<'_, T>) -> Result<State, Error> {
+    let mut state = update.read().await?;
+    normalize_secret_readback(&mut state.configuration);
+    Ok(state)
+}
 
 pub struct SettingsMutation<'a, T> {
     backend: Update<'a, T>,
@@ -285,7 +291,7 @@ impl<'a, T: TokenSource> SettingsMutation<'a, T> {
         site: &str,
         kind: &'static str,
         paths: impl FnOnce(&Value) -> Result<Vec<String>, Error>,
-        patch: impl FnOnce(&mut Value) -> Result<(), Error>,
+        patch: impl Fn(&mut Value) -> Result<(), Error> + Send + Sync + 'static,
     ) -> Result<(Self, Plan<State>), Error> {
         let path = path(site, kind)?;
         let body = client.get(&path).await?;
@@ -315,7 +321,7 @@ impl<'a, T: TokenSource> SettingsMutation<'a, T> {
             },
             body,
             observe,
-            |body| {
+            move |body| {
                 patch(body)?;
                 require_unmasked_secrets(body)
             },
@@ -332,7 +338,7 @@ impl<'a, T: TokenSource> SettingsMutation<'a, T> {
 impl<T: TokenSource> Mutation for SettingsMutation<'_, T> {
     type State = State;
     async fn read(&self) -> Result<State, Error> {
-        self.backend.read().await
+        read_update(&self.backend).await
     }
     async fn write(&self, desired: &State) -> Result<(), Error> {
         self.backend.write(desired).await
@@ -365,7 +371,7 @@ impl<'a, T: TokenSource> NamedMutation<'a, T> {
         collection: String,
         body: Value,
         paths: Vec<String>,
-        patch: impl FnOnce(&mut Value) -> Result<(), Error>,
+        patch: impl Fn(&mut Value) -> Result<(), Error> + Send + Sync + 'static,
     ) -> Result<(Self, Plan<State>), Error> {
         let id = body["id"]
             .as_str()
@@ -388,7 +394,7 @@ impl<'a, T: TokenSource> NamedMutation<'a, T> {
             },
             body,
             observe,
-            |body| {
+            move |body| {
                 patch(body)?;
                 require_unmasked_secrets(body)
             },
@@ -473,7 +479,7 @@ impl<T: TokenSource> Mutation for NamedMutation<'_, T> {
     type State = State;
     async fn read(&self) -> Result<State, Error> {
         if let Write::Update(backend) = &self.write {
-            return backend.read().await;
+            return read_update(backend).await;
         }
         let rows = parse(&self.client.get(&self.collection).await?)?;
         let id = match &self.write {

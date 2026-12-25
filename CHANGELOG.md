@@ -9,8 +9,17 @@ Changes to this project are recorded here.
   scripts: it now selects only the saved credential profile. The old form is
   not refused when another port option is present, and then it assigns no port
   profile.
+- A full-object update (PUT) that changes nothing sends no write. It reports the new outcome
+  `unchanged` with `request_attempted: false` and exits 0.
 
 ### Fixed
+- A write that the portal rejects reports the error after one readback. A write
+  that is refused before the request, for example by a port guard, reports the
+  error at once with `request_attempted: false`. Both waited for the timeout:
+  15 seconds, or 5 minutes for `device reboot`.
+- Updates no longer undo a change that someone else made to another setting of
+  the same object while the plan waited for confirmation. They build the write
+  from a fresh copy, and refuse if a requested setting itself changed.
 - `--profile` no longer selects both a saved login and a port profile in
   `port set`, so `--profile work port set ...` changes only the port settings
   that you name.
@@ -22,6 +31,8 @@ Changes to this project are recorded here.
   It also refuses a client that is powered by a device that is not a switch.
 - Port and LAG writes, and `client power-cycle`, now warn on stderr when a
   static token is used, because the saved protected ports are not applied then.
+- A network failure before the token request no longer marks the saved login as
+  spent, so the next command can refresh it without a new `auth login`.
 
 ## [0.1.8] - 2026-12-16
 

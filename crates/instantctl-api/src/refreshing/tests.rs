@@ -123,7 +123,17 @@ impl MockServer {
     }
 
     fn start_with_access(revoked: bool, refresh_delay: Duration, access_token: String) -> Self {
-        Self::start_inner(revoked, refresh_delay, access_token, None)
+        Self::start_inner(revoked, refresh_delay, access_token, None, false)
+    }
+
+    fn start_with_first_settings_unavailable() -> Self {
+        Self::start_inner(
+            false,
+            Duration::ZERO,
+            REFRESHED_ACCESS.to_owned(),
+            None,
+            true,
+        )
     }
 
     fn start_gated(revoked: bool) -> (Self, RefreshResponseGate) {
@@ -134,6 +144,7 @@ impl MockServer {
             Duration::ZERO,
             REFRESHED_ACCESS.to_owned(),
             Some((reached_tx, release_rx)),
+            false,
         );
         (
             server,
@@ -149,6 +160,7 @@ impl MockServer {
         refresh_delay: Duration,
         access_token: String,
         mut gate: Option<(tokio::sync::oneshot::Sender<()>, mpsc::Receiver<()>)>,
+        mut settings_unavailable: bool,
     ) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback server");
         listener.set_nonblocking(true).expect("set nonblocking");
@@ -183,7 +195,11 @@ impl MockServer {
                             if is_refresh && !refresh_delay.is_zero() {
                                 thread::sleep(refresh_delay);
                             }
-                            let (status, body) = if is_settings {
+                            let (status, body) = if is_settings
+                                && std::mem::take(&mut settings_unavailable)
+                            {
+                                (503, "{}".to_owned())
+                            } else if is_settings {
                                 (
                                     200,
                                     format!(
@@ -1121,6 +1137,34 @@ async fn failed_pending_marker_save_makes_no_refresh_request() {
         !saved.refresh_pending,
         "failed marker write must leave stored state unchanged"
     );
+}
+
+#[tokio::test]
+async fn failure_before_the_token_request_keeps_the_saved_login_usable() {
+    let server = MockServer::start_with_first_settings_unavailable();
+    let store = RecordingStore::default();
+    seed(&store, "home", expired_credential());
+    let dir = TestDir::new();
+    let source = source(&server, store.clone(), "home", &dir, None)
+        .await
+        .expect("open saved login");
+
+    source
+        .token()
+        .await
+        .expect_err("SSO settings are unavailable");
+    assert!(refresh_posts(&server).is_empty());
+    assert!(
+        !store
+            .saved("home")
+            .expect("saved credential")
+            .refresh_pending,
+        "a login whose refresh token was never sent must not be marked as spent"
+    );
+
+    let access = source.token().await.expect("next refresh succeeds");
+    assert_eq!(access.expose_secret(), server.access_token);
+    assert_eq!(refresh_posts(&server).len(), 1);
 }
 
 #[tokio::test]

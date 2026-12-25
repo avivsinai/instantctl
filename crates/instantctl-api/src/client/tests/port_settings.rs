@@ -122,8 +122,9 @@ async fn profile_update_preserves_nested_unknown_fields_and_ignores_their_readba
     after["customMappingTaggedWiredNetworksSelection"]["vendorConfig"] =
         json!({"keep":false,"revision":2});
     let server = MockServer::start(vec![
-        Reply::json(200, profiles(vec![before])),
+        Reply::json(200, profiles(vec![before.clone()])),
         Reply::json(200, inventory()),
+        reply(before),
         reply(json!({"id":PROFILE_ID,"kind":PROFILE_KIND})),
         reply(after),
     ]);
@@ -145,11 +146,11 @@ async fn profile_update_preserves_nested_unknown_fields_and_ignores_their_readba
         .expect("mutation report");
     assert_eq!(report.outcome, Outcome::Verified, "{report:?}");
     let requests = server.finish();
-    assert_eq!(requests.len(), 4);
-    assert_eq!(requests[2].method, "PUT");
-    assert_eq!(body(&requests[2]), expected);
+    assert_eq!(requests.len(), 5);
+    assert_eq!(requests[3].method, "PUT");
+    assert_eq!(body(&requests[3]), expected);
     assert_eq!(
-        requests[3].target,
+        requests[4].target,
         format!("/api/sites/{SITE}/portProfiles/{PROFILE_ID}")
     );
 }
@@ -199,8 +200,9 @@ async fn configured_authoritative_faceplate_assignment_blocks_without_force_and_
     let mut after = assigned.clone();
     after["name"] = json!("Desk Renamed");
     let forced = MockServer::start(vec![
-        Reply::json(200, profiles(vec![assigned])),
+        Reply::json(200, profiles(vec![assigned.clone()])),
         Reply::json(200, inventory),
+        reply(assigned),
         reply(json!({"id":PROFILE_ID,"kind":PROFILE_KIND})),
         reply(after),
     ]);
@@ -225,8 +227,8 @@ async fn configured_authoritative_faceplate_assignment_blocks_without_force_and_
         .expect("forced update report");
     assert_eq!(report.outcome, Outcome::Verified, "{report:?}");
     let requests = forced.finish();
-    assert_eq!(requests.len(), 4);
-    assert_eq!(requests[2].method, "PUT");
+    assert_eq!(requests.len(), 5);
+    assert_eq!(requests[3].method, "PUT");
 }
 
 #[tokio::test]
@@ -273,6 +275,7 @@ async fn authoritative_lag_assignment_blocks_without_force_but_unknown_target_fa
     let forced = MockServer::start(vec![
         Reply::json(200, profiles(vec![assigned.clone()])),
         Reply::json(200, inventory_bytes.clone()),
+        reply(assigned.clone()),
         reply(json!({"id":PROFILE_ID,"kind":PROFILE_KIND})),
         reply(after),
     ]);
@@ -294,8 +297,8 @@ async fn authoritative_lag_assignment_blocks_without_force_but_unknown_target_fa
         .expect("forced LAG update report");
     assert_eq!(report.outcome, Outcome::Verified, "{report:?}");
     let requests = forced.finish();
-    assert_eq!(requests.len(), 4);
-    assert_eq!(requests[2].method, "PUT");
+    assert_eq!(requests.len(), 5);
+    assert_eq!(requests[3].method, "PUT");
 
     let mut missing_target = profile(PROFILE_ID, "Desk");
     missing_target["portAssignmentByDeviceId"] =
@@ -402,8 +405,9 @@ async fn authoritative_empty_lag_profile_assignment_still_requires_force() {
     let mut after = assigned.clone();
     after["protectedPortEnabled"] = json!(true);
     let server = MockServer::start(vec![
-        Reply::json(200, profiles(vec![assigned])),
+        Reply::json(200, profiles(vec![assigned.clone()])),
         Reply::json(200, inventory_bytes),
+        reply(assigned),
         Reply::empty(204),
         reply(after),
     ]);
@@ -427,7 +431,7 @@ async fn authoritative_empty_lag_profile_assignment_still_requires_force() {
             .outcome,
         Outcome::Verified
     );
-    assert_eq!(server.finish().len(), 4);
+    assert_eq!(server.finish().len(), 5);
 }
 
 #[tokio::test]
@@ -610,6 +614,7 @@ async fn simple_poe_schedule_put_preserves_mappings_and_verifies_owned_fields() 
     let server = MockServer::start(vec![
         Reply::json(200, inventory()),
         reply(before.clone()),
+        reply(before.clone()),
         reply(json!({"kind":"poeSchedule"})),
         reply(after.clone()),
     ]);
@@ -636,23 +641,23 @@ async fn simple_poe_schedule_put_preserves_mappings_and_verifies_owned_fields() 
     assert_eq!(report.outcome, Outcome::Verified);
     let requests = server.finish();
     assert_eq!(
-        body(&requests[2])["poeScheduleDeviceMappings"],
+        body(&requests[3])["poeScheduleDeviceMappings"],
         before["poeScheduleDeviceMappings"]
     );
     assert_eq!(
-        body(&requests[2])["vendorExtension"],
+        body(&requests[3])["vendorExtension"],
         before["vendorExtension"]
     );
     assert_eq!(
-        body(&requests[2])["schedule"]["vendorConfig"],
+        body(&requests[3])["schedule"]["vendorConfig"],
         before["schedule"]["vendorConfig"]
     );
     assert_eq!(
-        body(&requests[2])["schedule"]["activeTimeRange"]["vendorConfig"],
+        body(&requests[3])["schedule"]["activeTimeRange"]["vendorConfig"],
         before["schedule"]["activeTimeRange"]["vendorConfig"]
     );
     assert_eq!(
-        body(&requests[2])["schedule"]["activeDays"],
+        body(&requests[3])["schedule"]["activeDays"],
         after["schedule"]["activeDays"]
     );
 }
@@ -676,6 +681,7 @@ async fn all_day_schedule_removes_only_legacy_time_fields() {
         .remove("endTime");
     let server = MockServer::start(vec![
         Reply::json(200, inventory()),
+        reply(before.clone()),
         reply(before.clone()),
         reply(json!({"kind":"poeSchedule"})),
         reply(after),
@@ -702,7 +708,7 @@ async fn all_day_schedule_removes_only_legacy_time_fields() {
         .expect("all-day schedule report");
     assert_eq!(report.outcome, Outcome::Verified, "{report:?}");
     let requests = server.finish();
-    let range = &body(&requests[2])["schedule"]["activeTimeRange"];
+    let range = &body(&requests[3])["schedule"]["activeTimeRange"];
     assert_eq!(range["enabled"], json!(false));
     assert!(range.get("startTime").is_none());
     assert!(range.get("endTime").is_none());
@@ -780,6 +786,7 @@ async fn weekly_schedule_put_preserves_nested_extensions_and_ignores_readback_me
     let server = MockServer::start(vec![
         Reply::json(200, inventory()),
         reply(before.clone()),
+        reply(before.clone()),
         reply(json!({"kind":"poeSchedule"})),
         reply(after),
     ]);
@@ -801,7 +808,7 @@ async fn weekly_schedule_put_preserves_nested_extensions_and_ignores_readback_me
         .expect("weekly schedule report");
     assert_eq!(report.outcome, Outcome::Verified, "{report:?}");
     let requests = server.finish();
-    let sent = body(&requests[2]);
+    let sent = body(&requests[3]);
     assert_eq!(
         sent["weekSchedule"]["vendorConfig"],
         before["weekSchedule"]["vendorConfig"]
@@ -872,6 +879,7 @@ async fn eee_put_preserves_poe_schedule_and_reads_back_boolean() {
     let server = MockServer::start(vec![
         Reply::json(200, inventory()),
         reply(before.clone()),
+        reply(before.clone()),
         reply(json!({"kind":"powerManagement"})),
         reply(after.clone()),
     ]);
@@ -884,13 +892,13 @@ async fn eee_put_preserves_poe_schedule_and_reads_back_boolean() {
         .expect("EEE report");
     assert_eq!(report.outcome, Outcome::Verified);
     let requests = server.finish();
-    assert_eq!(body(&requests[2])["poeSchedule"], before["poeSchedule"]);
+    assert_eq!(body(&requests[3])["poeSchedule"], before["poeSchedule"]);
     assert_eq!(
-        body(&requests[2])["vendorExtension"],
+        body(&requests[3])["vendorExtension"],
         before["vendorExtension"]
     );
     assert_eq!(
-        body(&requests[2])["isEnergyEfficientEthernetEnabled"],
+        body(&requests[3])["isEnergyEfficientEthernetEnabled"],
         after["isEnergyEfficientEthernetEnabled"]
     );
 }

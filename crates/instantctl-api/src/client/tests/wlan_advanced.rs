@@ -82,8 +82,9 @@ fn expect_error<T>(result: Result<T, Error>) -> Error {
 }
 
 fn update_replies(before: Value, after: Value, extra: Vec<Reply>) -> Vec<Reply> {
-    let mut replies = vec![networks(vec![before])];
+    let mut replies = vec![networks(vec![before.clone()])];
     replies.extend(extra);
+    replies.push(networks(vec![before]));
     replies.push(reply_json(json!({"id":SSID_ID,"kind":"wirelessNetwork"})));
     replies.push(networks(vec![after]));
     replies
@@ -218,7 +219,7 @@ async fn advanced_flags_ap_binding_and_qos_preserve_unknown_fields_and_verify_on
     let requests = server.finish();
     assert_eq!(
         requests.len(),
-        3,
+        4,
         "QoS and disabled radio options need no capability GET"
     );
     assert_request(
@@ -227,16 +228,16 @@ async fn advanced_flags_ap_binding_and_qos_preserve_unknown_fields_and_verify_on
         &format!("/api/sites/{SITE}/networksSummary"),
     );
     assert_request(
-        &requests[1],
+        &requests[2],
         "PUT",
         &format!("/api/sites/{SITE}/networksSummary/{SSID_ID}"),
     );
     assert_request(
-        &requests[2],
+        &requests[3],
         "GET",
         &format!("/api/sites/{SITE}/networksSummary"),
     );
-    let sent = request_json(&requests[1]);
+    let sent = request_json(&requests[2]);
     assert_eq!(sent, after);
     assert_eq!(sent["accessPoints"][0]["extension"], json!({"keep":1}));
     assert_eq!(sent["accessPoints"][1]["extension"], json!({"keep":2}));
@@ -254,7 +255,8 @@ async fn every_traffic_priority_patches_only_priority_fields_and_verifies_once()
         (TrafficPriority::VeryHigh, true, Some("veryHigh")),
     ];
     for (priority, enabled, wire_priority) in cases {
-        let before = network();
+        let mut before = network();
+        before["qos"]["isTrafficPriorityEnabled"] = json!(!enabled);
         let mut after = before.clone();
         after["qos"]["isTrafficPriorityEnabled"] = json!(enabled);
         if let Some(wire_priority) = wire_priority {
@@ -284,7 +286,7 @@ async fn every_traffic_priority_patches_only_priority_fields_and_verifies_once()
             Outcome::Verified
         );
         let requests = server.finish();
-        assert_eq!(requests.len(), 3);
+        assert_eq!(requests.len(), 4);
         assert_eq!(
             requests
                 .iter()
@@ -292,7 +294,7 @@ async fn every_traffic_priority_patches_only_priority_fields_and_verifies_once()
                 .count(),
             1
         );
-        let sent = request_json(&requests[1]);
+        let sent = request_json(&requests[2]);
         assert_eq!(sent["qos"]["isTrafficPriorityEnabled"], enabled);
         assert_eq!(
             sent["qos"]["trafficPriority"],
@@ -362,7 +364,7 @@ async fn enabling_radio_features_requires_the_advertised_capability_set() {
     );
 
     let requests = server.finish();
-    assert_eq!(requests.len(), 4);
+    assert_eq!(requests.len(), 5);
     assert_request(
         &requests[0],
         "GET",
@@ -374,16 +376,16 @@ async fn enabling_radio_features_requires_the_advertised_capability_set() {
         &format!("/api/sites/{SITE}/capabilities"),
     );
     assert_request(
-        &requests[2],
+        &requests[3],
         "PUT",
         &format!("/api/sites/{SITE}/networksSummary/{SSID_ID}"),
     );
     assert_request(
-        &requests[3],
+        &requests[4],
         "GET",
         &format!("/api/sites/{SITE}/networksSummary"),
     );
-    assert_eq!(request_json(&requests[2]), after);
+    assert_eq!(request_json(&requests[3]), after);
 }
 
 #[tokio::test]
@@ -416,8 +418,8 @@ async fn all_ap_binding_selects_each_existing_row_and_preserves_row_extensions()
         Outcome::Verified
     );
     let requests = server.finish();
-    assert_eq!(requests.len(), 3);
-    assert_eq!(request_json(&requests[1]), after);
+    assert_eq!(requests.len(), 4);
+    assert_eq!(request_json(&requests[2]), after);
 }
 
 #[tokio::test]
@@ -431,8 +433,9 @@ async fn mac_selector_resolves_to_opaque_ap_id_through_complete_inventory() {
     after["accessPoints"][0]["isBoundToNetwork"] = json!(true);
     after["accessPoints"][1]["isBoundToNetwork"] = json!(false);
     let server = MockServer::start(vec![
-        networks(vec![before]),
+        networks(vec![before.clone()]),
         inventory(vec![json!({"id":AP_ID,"macAddress":AP_MAC})]),
+        networks(vec![before]),
         reply_json(json!({"id":SSID_ID,"kind":"wirelessNetwork"})),
         networks(vec![after.clone()]),
     ]);
@@ -459,7 +462,7 @@ async fn mac_selector_resolves_to_opaque_ap_id_through_complete_inventory() {
         Outcome::Verified
     );
     let requests = server.finish();
-    assert_eq!(requests.len(), 4);
+    assert_eq!(requests.len(), 5);
     assert_request(
         &requests[0],
         "GET",
@@ -467,16 +470,16 @@ async fn mac_selector_resolves_to_opaque_ap_id_through_complete_inventory() {
     );
     assert_request(&requests[1], "GET", &format!("/api/sites/{SITE}/inventory"));
     assert_request(
-        &requests[2],
+        &requests[3],
         "PUT",
         &format!("/api/sites/{SITE}/networksSummary/{SSID_ID}"),
     );
     assert_request(
-        &requests[3],
+        &requests[4],
         "GET",
         &format!("/api/sites/{SITE}/networksSummary"),
     );
-    assert_eq!(request_json(&requests[2]), after);
+    assert_eq!(request_json(&requests[3]), after);
 }
 
 #[tokio::test]
@@ -708,7 +711,7 @@ async fn vlan_binding_resolves_existing_enabled_row_and_preserves_vlan_fields() 
     );
 
     let requests = server.finish();
-    assert_eq!(requests.len(), 4);
+    assert_eq!(requests.len(), 5);
     assert_request(
         &requests[0],
         "GET",
@@ -720,16 +723,16 @@ async fn vlan_binding_resolves_existing_enabled_row_and_preserves_vlan_fields() 
         &format!("/api/sites/{SITE}/wiredNetworks"),
     );
     assert_request(
-        &requests[2],
+        &requests[3],
         "PUT",
         &format!("/api/sites/{SITE}/networksSummary/{SSID_ID}"),
     );
     assert_request(
-        &requests[3],
+        &requests[4],
         "GET",
         &format!("/api/sites/{SITE}/networksSummary"),
     );
-    let sent = request_json(&requests[2]);
+    let sent = request_json(&requests[3]);
     assert_eq!(sent, after);
     assert_eq!(sent["useVlan"], true);
     assert_eq!(sent["vlanId"], 222);
@@ -778,7 +781,7 @@ async fn enterprise_security_clears_psk_and_radius_assignment_never_copies_profi
     );
 
     let requests = server.finish();
-    assert_eq!(requests.len(), 5);
+    assert_eq!(requests.len(), 6);
     assert_request(
         &requests[0],
         "GET",
@@ -795,16 +798,16 @@ async fn enterprise_security_clears_psk_and_radius_assignment_never_copies_profi
         &format!("/api/sites/{SITE}/capabilities"),
     );
     assert_request(
-        &requests[3],
+        &requests[4],
         "PUT",
         &format!("/api/sites/{SITE}/networksSummary/{SSID_ID}"),
     );
     assert_request(
-        &requests[4],
+        &requests[5],
         "GET",
         &format!("/api/sites/{SITE}/networksSummary"),
     );
-    let sent = request_json(&requests[3]);
+    let sent = request_json(&requests[4]);
     assert_eq!(sent, after);
     assert_eq!(sent["radiusProfileId"], RADIUS_ID);
     assert_eq!(sent["authentication"], "802.1x");
@@ -852,8 +855,8 @@ async fn guest_portal_sets_both_portal_flags_and_employee_refusal_precedes_put()
         Outcome::Verified
     );
     let requests = server.finish();
-    assert_eq!(requests.len(), 3);
-    assert_eq!(request_json(&requests[1]), after);
+    assert_eq!(requests.len(), 4);
+    assert_eq!(request_json(&requests[2]), after);
 
     let mut employee = network();
     employee["isGuestPortalEnabled"] = json!(false);
@@ -1253,8 +1256,8 @@ async fn readback_mismatch_is_unverified_and_does_not_retry_the_put() {
     assert_eq!(report.outcome, Outcome::Unverified);
     let requests = server.finish();
     assert_eq!(requests[0].method, "GET");
-    assert_eq!(requests[1].method, "PUT");
-    assert!(requests[2..].iter().all(|request| request.method == "GET"
+    assert_eq!(requests[2].method, "PUT");
+    assert!(requests[3..].iter().all(|request| request.method == "GET"
         && request.target == format!("/api/sites/{SITE}/networksSummary")));
     assert_eq!(
         requests
@@ -1344,9 +1347,10 @@ async fn guest_to_employee_refuses_inherited_active_portal_before_put() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn guest_to_employee_explicit_portal_disable_is_sent_and_verified_with_type() {
     for verified in [true, false] {
+        let _clock = keep_clock_paused().await;
         let mut before = network();
         before["type"] = json!("guest");
         before["isGuestPortalEnabled"] = json!(true);
@@ -1376,7 +1380,7 @@ async fn guest_to_employee_explicit_portal_disable_is_sent_and_verified_with_typ
         )
         .await
         .unwrap();
-        let report = apply_once(&backend, &plan, Duration::from_millis(100))
+        let report = apply_readback_once(&backend, &plan, Duration::from_millis(100))
             .await
             .unwrap();
         assert_eq!(

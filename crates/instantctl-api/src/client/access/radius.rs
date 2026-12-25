@@ -442,9 +442,13 @@ pub async fn update<'a, T: TokenSource>(
     let rows = parse(&client.get(&collection).await?)?;
     let row = select(&rows, selector)?;
     unique_name(&rows, row["id"].as_str(), patch.name.as_deref())?;
-    NamedMutation::update(client, collection, row.clone(), patch.paths(), |body| {
-        patch.apply(body, false)
-    })
+    NamedMutation::update(
+        client,
+        collection,
+        row.clone(),
+        patch.paths(),
+        move |body| patch.apply(body, false),
+    )
 }
 pub async fn create<'a, T: TokenSource>(
     client: &'a Client<T>,

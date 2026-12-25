@@ -76,6 +76,7 @@ async fn planning_is_read_only_and_rename_preserves_the_full_details_object() {
     let server = MockServer::start(vec![
         Reply::json(200, summaries(vec![client_summary(json!({}))])),
         Reply::json(200, serde_json::to_vec(&before).unwrap()),
+        Reply::json(200, serde_json::to_vec(&before).unwrap()),
         Reply::json(200, br#"{"kind":"clientDetails","id":"client-1"}"#.to_vec()),
         Reply::json(200, serde_json::to_vec(&after).unwrap()),
     ]);
@@ -100,7 +101,7 @@ async fn planning_is_read_only_and_rename_preserves_the_full_details_object() {
     assert_eq!(report.outcome, Outcome::Verified);
 
     let requests = server.finish();
-    assert_eq!(requests.len(), 4);
+    assert_eq!(requests.len(), 5);
     assert_request(
         &requests[0],
         "GET",
@@ -112,17 +113,17 @@ async fn planning_is_read_only_and_rename_preserves_the_full_details_object() {
         &format!("/api/sites/{SITE}/clientDetails/{CLIENT_ID}"),
     );
     assert_request(
-        &requests[2],
+        &requests[3],
         "PUT",
         &format!("/api/sites/{SITE}/clientDetails/{CLIENT_ID}"),
     );
     assert_eq!(
-        request_json(&requests[2]),
+        request_json(&requests[3]),
         after,
         "full-object update must preserve fields outside name"
     );
-    assert_eq!(requests[3].method, "GET");
-    assert_eq!(requests[3].target, requests[1].target);
+    assert_eq!(requests[4].method, "GET");
+    assert_eq!(requests[4].target, requests[1].target);
 }
 
 #[tokio::test]
@@ -148,9 +149,12 @@ async fn rename_rejects_changed_detail_identity_and_restores_default_with_an_emp
 
     let mut default_details = detail("");
     default_details["defaultName"] = json!("Default laptop");
+    let mut custom_details = detail("Custom name");
+    custom_details["defaultName"] = json!("Default laptop");
     let server = MockServer::start(vec![
         Reply::json(200, summaries(vec![client_summary(json!({}))])),
-        Reply::json(200, serde_json::to_vec(&default_details).unwrap()),
+        Reply::json(200, serde_json::to_vec(&custom_details).unwrap()),
+        Reply::json(200, serde_json::to_vec(&custom_details).unwrap()),
         Reply::json(200, br#"{"kind":"clientDetails","id":"client-1"}"#.to_vec()),
         Reply::json(200, serde_json::to_vec(&default_details).unwrap()),
     ]);
@@ -162,7 +166,7 @@ async fn rename_rejects_changed_detail_identity_and_restores_default_with_an_emp
     assert_eq!(
         plan.current,
         State::Name {
-            name: "Default laptop".into()
+            name: "Custom name".into()
         }
     );
     assert_eq!(
@@ -176,13 +180,14 @@ async fn rename_rejects_changed_detail_identity_and_restores_default_with_an_emp
         .unwrap();
     assert_eq!(report.outcome, Outcome::Verified);
     let requests = server.finish();
-    assert_eq!(requests.len(), 4);
-    assert_eq!(request_json(&requests[2])["name"], "");
+    assert_eq!(requests.len(), 5);
+    assert_eq!(request_json(&requests[3])["name"], "");
 
     let before = detail("Custom name");
     let after = detail("Default laptop");
     let server = MockServer::start(vec![
         Reply::json(200, summaries(vec![client_summary(json!({}))])),
+        Reply::json(200, serde_json::to_vec(&before).unwrap()),
         Reply::json(200, serde_json::to_vec(&before).unwrap()),
         Reply::empty(204),
         Reply::json(200, serde_json::to_vec(&after).unwrap()),
@@ -205,9 +210,9 @@ async fn rename_rejects_changed_detail_identity_and_restores_default_with_an_emp
         Outcome::Verified
     );
     let requests = server.finish();
-    assert_eq!(request_json(&requests[2])["name"], "");
+    assert_eq!(request_json(&requests[3])["name"], "");
     assert_eq!(
-        request_json(&requests[2])["vendorExtension"],
+        request_json(&requests[3])["vendorExtension"],
         before["vendorExtension"]
     );
 }
@@ -218,6 +223,7 @@ async fn rename_acknowledgment_for_another_client_remains_a_request_failure() {
     let after = detail("Renamed laptop");
     let server = MockServer::start(vec![
         Reply::json(200, summaries(vec![client_summary(json!({}))])),
+        Reply::json(200, serde_json::to_vec(&before).unwrap()),
         Reply::json(200, serde_json::to_vec(&before).unwrap()),
         Reply::json(200, br#"{"id":"another-client"}"#.to_vec()),
         Reply::json(200, serde_json::to_vec(&after).unwrap()),

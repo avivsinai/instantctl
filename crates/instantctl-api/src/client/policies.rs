@@ -176,7 +176,7 @@ pub async fn set_visibility<'a, T: TokenSource>(
         path: access::path(site, VISIBILITY)?,
     };
     let body = resource.read_object().await?;
-    FullObjectPut::prepare(resource, body, observe, |body| {
+    FullObjectPut::prepare(resource, body, observe, move |body| {
         body["isApplicationCategorizationEnabled"] = Value::Bool(enabled);
         Ok(())
     })

@@ -1168,8 +1168,7 @@ pub async fn plan_poe_schedule<'a, T: TokenSource>(
     let path = site_route(site, "poeSchedule")?;
     let current = client.get(&path).await?;
     validate_poe_schedule(&current)?;
-    let (desired_body, fields) = schedule_patch_body(&current, &patch)?;
-    validate_poe_schedule(&desired_body)?;
+    let (_, fields) = schedule_patch_body(&current, &patch)?;
     let observed = fields.clone();
     let observe: SettingsObserve =
         Box::new(move |body| settings_state(body, "poeSchedule", &observed));
@@ -1179,7 +1178,9 @@ pub async fn plan_poe_schedule<'a, T: TokenSource>(
         kind: "poeSchedule",
     };
     let (backend, plan) = FullObjectPut::prepare(resource, current, observe, move |body| {
-        *body = desired_body;
+        let (patched, _) = schedule_patch_body(body, &patch)?;
+        validate_poe_schedule(&patched)?;
+        *body = patched;
         Ok(())
     })?;
     let target = json!({"site_id":site,"resource":"poeSchedule"});

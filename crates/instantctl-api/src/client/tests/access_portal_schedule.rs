@@ -150,6 +150,7 @@ async fn guest_internal_update_puts_full_object_reads_back_and_redacts_secrets()
     observed["internalAckPageSettings"]["welcomeMsgText"] = json!("Welcome home");
     let server = MockServer::start(vec![
         reply_json(current.clone()),
+        reply_json(current.clone()),
         Reply::empty(204),
         reply_json(observed),
     ]);
@@ -171,18 +172,18 @@ async fn guest_internal_update_puts_full_object_reads_back_and_redacts_secrets()
     assert_eq!(report.outcome, Outcome::Verified);
     assert_eq!(report.readback_attempts, 1);
     let requests = server.finish();
-    assert_eq!(requests.len(), 3, "GET, one PUT, and a fresh GET");
+    assert_eq!(requests.len(), 4, "two GETs, one PUT, and a fresh GET");
     assert_request(
         &requests[0],
         "GET",
         &format!("/api/sites/{SITE}/guestPortalSettings"),
     );
     assert_request(
-        &requests[1],
+        &requests[2],
         "PUT",
         &format!("/api/sites/{SITE}/guestPortalSettings"),
     );
-    let body = request_json(&requests[1]);
+    let body = request_json(&requests[2]);
     assert_eq!(
         body["internalAckPageSettings"]["welcomeMsgText"],
         "Welcome home"
@@ -198,7 +199,7 @@ async fn guest_internal_update_puts_full_object_reads_back_and_redacts_secrets()
         "portal-secret-sentinel"
     );
     assert_request(
-        &requests[2],
+        &requests[3],
         "GET",
         &format!("/api/sites/{SITE}/guestPortalSettings"),
     );
@@ -243,6 +244,7 @@ async fn external_url_and_radius_selector_resolve_to_wire_fields() {
     observed["externalPageSettings"]["radiusProfileId"] = json!("radius-new");
     let server = MockServer::start(vec![
         reply_json(profile_payload),
+        reply_json(current.clone()),
         reply_json(current),
         Reply::empty(204),
         reply_json(observed),
@@ -262,7 +264,11 @@ async fn external_url_and_radius_selector_resolve_to_wire_fields() {
         .expect("apply should return a report");
     assert_eq!(report.outcome, Outcome::Verified);
     let requests = server.finish();
-    assert_eq!(requests.len(), 4, "profile lookup, GET, one PUT, readback");
+    assert_eq!(
+        requests.len(),
+        5,
+        "profile lookup, two GETs, one PUT, readback"
+    );
     assert_request(
         &requests[0],
         "GET",
@@ -274,11 +280,11 @@ async fn external_url_and_radius_selector_resolve_to_wire_fields() {
         &format!("/api/sites/{SITE}/guestPortalSettings"),
     );
     assert_request(
-        &requests[2],
+        &requests[3],
         "PUT",
         &format!("/api/sites/{SITE}/guestPortalSettings"),
     );
-    let body = request_json(&requests[2]);
+    let body = request_json(&requests[3]);
     assert_eq!(body["guestPortalType"], "external");
     assert_eq!(
         body["externalPageSettings"]["serverHost"],
@@ -312,6 +318,7 @@ async fn unauthenticated_external_portal_accepts_http_and_rejects_https_without_
     observed["externalPageSettings"]["useHttps"] = json!(false);
     observed["externalPageSettings"]["isAuthenticationRequired"] = json!(false);
     let server = MockServer::start(vec![
+        reply_json(current.clone()),
         reply_json(current.clone()),
         Reply::empty(204),
         reply_json(observed),
@@ -349,7 +356,7 @@ async fn unauthenticated_external_portal_accepts_http_and_rejects_https_without_
     let requests = server.finish();
     assert_eq!(
         requests.len(),
-        4,
+        5,
         "valid write is followed by one GET for invalid dependent state"
     );
     assert_eq!(
@@ -359,7 +366,7 @@ async fn unauthenticated_external_portal_accepts_http_and_rejects_https_without_
             .count(),
         1
     );
-    let body = request_json(&requests[1]);
+    let body = request_json(&requests[2]);
     assert_eq!(
         body["externalPageSettings"]["serverHost"],
         "legacy.example.test"
@@ -567,6 +574,11 @@ async fn simple_all_day_update_preserves_full_object_and_ignores_unused_times_on
             week_template(),
             16,
         )),
+        reply_json(schedule_collection(
+            vec![current.clone()],
+            week_template(),
+            16,
+        )),
         Reply::empty(204),
         reply_json(schedule_collection(vec![returned], week_template(), 16)),
     ]);
@@ -583,13 +595,13 @@ async fn simple_all_day_update_preserves_full_object_and_ignores_unused_times_on
         .expect("apply should return a report");
     assert_eq!(report.outcome, Outcome::Verified);
     let requests = server.finish();
-    assert_eq!(requests.len(), 3, "GET, one PUT, readback GET");
+    assert_eq!(requests.len(), 4, "two GETs, one PUT, readback GET");
     assert_request(
-        &requests[1],
+        &requests[2],
         "PUT",
         &format!("/api/sites/{SITE}/schedules/{SCHEDULE_ID}"),
     );
-    let body = request_json(&requests[1]);
+    let body = request_json(&requests[2]);
     assert_eq!(
         body["schedule"]["activeTimeRange"]["timeRangePeriod"],
         "activeAllDay"
@@ -612,6 +624,11 @@ async fn disabling_schedule_preserves_nested_template_data_and_rejects_empty_pat
     let _clock = keep_clock_paused().await;
     let current = schedule_row(SCHEDULE_ID, SCHEDULE_NAME);
     let server = MockServer::start(vec![
+        reply_json(schedule_collection(
+            vec![current.clone()],
+            week_template(),
+            16,
+        )),
         reply_json(schedule_collection(
             vec![current.clone()],
             week_template(),
@@ -653,7 +670,7 @@ async fn disabling_schedule_preserves_nested_template_data_and_rejects_empty_pat
         expect_error(schedule::update(&api, SITE, SCHEDULE_ID, schedule::Patch::default()).await);
     assert_eq!(error.kind, ErrorKind::Usage);
     let requests = server.finish();
-    assert_eq!(requests.len(), 3, "empty patch must not issue a GET or PUT");
+    assert_eq!(requests.len(), 4, "empty patch must not issue a GET or PUT");
     assert_eq!(
         requests
             .iter()
@@ -661,7 +678,7 @@ async fn disabling_schedule_preserves_nested_template_data_and_rejects_empty_pat
             .count(),
         1
     );
-    let body = request_json(&requests[1]);
+    let body = request_json(&requests[2]);
     assert_eq!(body["activeSchedule"], "none");
     assert_eq!(body["schedule"]["simpleExtension"]["retain"][0], 1);
     assert_eq!(body["weekSchedule"]["weekExtension"]["retain"], true);
@@ -927,6 +944,11 @@ async fn foreign_ack_and_mismatched_readback_do_not_verify_or_retry_schedule_put
             week_template(),
             16,
         )),
+        reply_json(schedule_collection(
+            vec![current.clone()],
+            week_template(),
+            16,
+        )),
         reply_json(json!({"id":"different-resource"})),
         reply_json(schedule_collection(
             vec![desired.clone()],
@@ -955,7 +977,7 @@ async fn foreign_ack_and_mismatched_readback_do_not_verify_or_retry_schedule_put
         ErrorKind::Unverified
     );
     let requests = foreign_ack.finish();
-    assert!(requests.len() >= 3, "readback may be polled until deadline");
+    assert!(requests.len() >= 4, "readback may be polled until deadline");
     assert_eq!(
         requests
             .iter()
@@ -965,6 +987,11 @@ async fn foreign_ack_and_mismatched_readback_do_not_verify_or_retry_schedule_put
     );
 
     let mismatch = MockServer::start(vec![
+        reply_json(schedule_collection(
+            vec![current.clone()],
+            week_template(),
+            16,
+        )),
         reply_json(schedule_collection(
             vec![current.clone()],
             week_template(),
@@ -990,7 +1017,7 @@ async fn foreign_ack_and_mismatched_readback_do_not_verify_or_retry_schedule_put
         .expect("apply should report mismatched readback");
     assert_eq!(report.outcome, Outcome::Unverified);
     let requests = mismatch.finish();
-    assert!(requests.len() >= 3, "readback may be polled until deadline");
+    assert!(requests.len() >= 4, "readback may be polled until deadline");
     assert_eq!(
         requests
             .iter()

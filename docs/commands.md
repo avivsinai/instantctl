@@ -115,7 +115,7 @@ instantctl --site <site-uuid> stack show <stack-id-or-name>
 
 Lifecycle commands print a plan by default. Creation and cloning require a
 country explicitly listed by the public country endpoint and a known IANA
-timezone. The request includes no devices or gateways. Apply sends one write;
+timezone. The request includes no devices or gateways. Apply sends at most one write;
 creation readback uses only the UUID returned by the server. Rename preserves
 the fresh administration object and changes only its name. Every deletion,
 including a default site, requires both `--yes` and its exact current name in
@@ -186,7 +186,7 @@ reported capabilities. Power bounds use the portal's band-specific choices,
 not measured EIRP. Specific AP settings require a known sufficient-power state;
 mesh uplinks cannot override 5 or 6 GHz settings. A mapping-capable AP can
 configure only bands enabled by its effective mapping. Updates preserve the
-full fetched object, send one PUT with
+full fetched object, send at most one PUT with
 `--apply`, and verify the requested configuration fields through fresh readback.
 This verification does not prove RF coverage or configuration synchronization.
 
@@ -259,6 +259,12 @@ PUT preparation: select the object from complete inventory, preserve other field
 send it once, and verify fresh readback. A single monotonic deadline bounds
 the write and its readback polling.
 
+A full-object update reads the object again after the confirmation and changes
+only the requested fields of that copy, so a change that someone else made to
+the rest of the object stays. If a requested field itself changed after the
+plan, the command refuses with exit 2 and sends nothing. The portal has no
+version check, so a change between this read and the PUT can still be lost.
+
 Device reservations require consistent inventory and DHCP-scope state, a usable
 address within the subnet (or its DHCP pool when a DHCP gateway is reported),
 and no conflicting reservation,
@@ -282,7 +288,14 @@ successful request with matching readback is `verified`. A successful request
 without matching readback is `unverified` (exit 6). A failed request with
 matching readback is `request_failed_state_matches` and still exits nonzero;
 the observation does not erase the request failure. Failed requests retain
-their safe error details.
+their safe error details. When the portal rejects a request (4xx, except 408 and
+429), the state is read back once. Other failures can have taken effect, so
+readback continues until the timeout.
+
+`request_attempted` is false when the command stopped before it sent a change.
+Then there is no readback: the outcome is `failed` with the reason in
+`request_error`, or `unchanged` (exit 0) when the portal already had the
+requested state, for example a site that is already deleted.
 
 `policy list` and `policy show <id-or-exact-name>` inspect the complete policy
 collection. They require the site's `policies` capability. Unknown policy fields

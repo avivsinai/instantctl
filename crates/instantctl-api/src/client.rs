@@ -275,6 +275,7 @@ async fn send_request<T: TokenSource>(
     url: Url,
     body: Option<&[u8]>,
 ) -> Result<reqwest::Response, Error> {
+    crate::mutation::note_portal_request(false);
     let attempts = if method == Method::GET {
         MAX_ATTEMPTS
     } else {
@@ -299,6 +300,9 @@ async fn send_request<T: TokenSource>(
             request = request
                 .header(header::CONTENT_TYPE, "application/json")
                 .body(body.to_vec());
+        }
+        if method != Method::GET {
+            crate::mutation::note_portal_request(true);
         }
         let response = request.send().await.map_err(|error| {
             if error.is_timeout() {

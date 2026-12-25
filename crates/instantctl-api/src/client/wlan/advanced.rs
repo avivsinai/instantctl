@@ -6,13 +6,13 @@ use serde_json::{Value, json};
 use super::{Client, Security, incomplete, route, usage};
 use crate::{Error, TokenSource, client::reads};
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum Binding {
     Network(String),
     Vlan(u16),
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum AccessPoints {
     All,
     Selected(Vec<String>),
@@ -27,7 +27,7 @@ pub enum TrafficPriority {
     VeryHigh,
 }
 
-#[derive(Default, Debug)]
+#[derive(Clone, Default, Debug)]
 pub struct AdvancedPatch {
     pub binding: Option<Binding>,
     pub radius_profile: Option<String>,

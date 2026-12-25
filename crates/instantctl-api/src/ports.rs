@@ -479,7 +479,8 @@ pub async fn plan_port_set<'a, T: TokenSource>(
     let (resource, device, _) = DeviceResource::resolve(client, site, selector).await?;
     switch(&device)?;
     let port = select_port(&device, faceplate)?;
-    guard_port(&device, port, client.protected_ports(), force, false)?;
+    let protected = client.protected_ports().to_vec();
+    guard_port(&device, port, &protected, force, false)?;
     if let Some(profile) = &patch.profile {
         let selected =
             crate::client::port_settings::read_port_profile(client, site, profile).await?;
@@ -549,12 +550,13 @@ pub async fn plan_port_set<'a, T: TokenSource>(
         device,
         move |d| observe_port(d, api, &keys),
         move |d| {
+            guard_port(d, select_port(d, faceplate)?, &protected, force, false)?;
             let row = d["ethernetPorts"]
                 .as_array_mut()
                 .and_then(|rows| rows.iter_mut().find(|p| p["portNumber"] == api))
                 .ok_or_else(|| unknown("port disappeared from prepared object"))?;
-            for (key, value) in fields {
-                row[key] = value;
+            for (key, value) in &fields {
+                row[*key] = value.clone();
             }
             Ok(())
         },
@@ -627,17 +629,7 @@ pub async fn plan_lag_create<'a, T: TokenSource>(
     if !lag_members(&device, n)?.is_empty() {
         return Err(usage("LAG slot already has members"));
     }
-    let mut selected = Vec::new();
-    for face in faceplates {
-        let port = select_port(&device, face)?;
-        guard_port(&device, port, client.protected_ports(), force, false)?;
-        if trunk(port)?.is_some() {
-            return Err(usage(
-                "a requested port already belongs to a LAG; remove that LAG first",
-            ));
-        }
-        selected.push(number_of(port)?);
-    }
+    let protected = client.protected_ports().to_vec();
     let mut target = resource.target(&device);
     target["trunk_number"] = json!(n);
     let mode = mode.to_owned();
@@ -646,6 +638,17 @@ pub async fn plan_lag_create<'a, T: TokenSource>(
         device,
         move |d| observe_lag(d, n),
         move |d| {
+            let mut selected = Vec::new();
+            for face in &faceplates {
+                let port = select_port(d, *face)?;
+                guard_port(d, port, &protected, force, false)?;
+                if trunk(port)?.is_some() {
+                    return Err(usage(
+                        "a requested port already belongs to a LAG; remove that LAG first",
+                    ));
+                }
+                selected.push(number_of(port)?);
+            }
             for p in d["ethernetPorts"]
                 .as_array_mut()
                 .ok_or_else(|| unknown("ports missing"))?
@@ -799,100 +802,8 @@ pub async fn plan_mirror<'a, T: TokenSource>(
             "switch does not report mirroring capability",
         ));
     }
-    let current = device
-        .get("portMirroringConfig")
-        .filter(|v| v.is_object())
-        .ok_or_else(|| unknown("mirroring configuration is unknown"))?;
-    boolean(current, "isEnabled")?;
-    if patch.network.is_some() {
-        for port in ports(&device)? {
-            guard_port(&device, port, client.protected_ports(), force, false)?;
-        }
-    }
-    let unique: HashSet<_> = patch.sources.iter().collect();
-    if unique.len() != patch.sources.len() {
-        return Err(usage("mirror source ports must be unique"));
-    }
-    let mut affected = patch.sources.clone();
-    affected.extend(patch.destination);
-    // Disabling/replacing a mirror also changes its previous ports.
-    if current["isEnabled"] == true {
-        match current["sourceType"].as_str() {
-            Some("ports") => {
-                let numbers = current["sourcePortNumbers"]
-                    .as_array()
-                    .ok_or_else(|| unknown("previous mirror source identities are unknown"))?;
-                let mut seen = HashSet::new();
-                for value in numbers {
-                    let api = value
-                        .as_u64()
-                        .ok_or_else(|| unknown("previous mirror source port is unknown"))?;
-                    if !seen.insert(api) {
-                        return Err(unknown("previous mirror source identities are duplicated"));
-                    }
-                    let port = ports(&device)?
-                        .iter()
-                        .find(|p| p["portNumber"] == api)
-                        .ok_or_else(|| unknown("previous mirror source port is absent"))?;
-                    guard_port(&device, port, client.protected_ports(), force, false)?;
-                }
-            }
-            Some("network") => {
-                for port in ports(&device)? {
-                    guard_port(&device, port, client.protected_ports(), force, false)?;
-                }
-            }
-            _ => return Err(unknown("previous mirror source type is unknown")),
-        }
-        let api = current["destinationPortNumber"]
-            .as_u64()
-            .ok_or_else(|| unknown("previous mirror destination is unknown"))?;
-        let port = ports(&device)?
-            .iter()
-            .find(|p| p["portNumber"] == api)
-            .ok_or_else(|| unknown("previous mirror destination port is absent"))?;
-        guard_port(&device, port, client.protected_ports(), force, false)?;
-    }
-    for face in affected {
-        guard_port(
-            &device,
-            select_port(&device, face)?,
-            client.protected_ports(),
-            force,
-            false,
-        )?;
-    }
-    let mut desired = current.clone();
-    desired["isEnabled"] = json!(patch.enabled);
-    if patch.enabled {
-        let face = patch
-            .destination
-            .ok_or_else(|| usage("missing destination"))?;
-        desired["destinationPortNumber"] = json!(number_of(select_port(&device, face)?)?);
-        if let Some(network) = patch.network {
-            if network.is_empty() {
-                return Err(usage("network identifier must not be empty"));
-            }
-            desired["sourceType"] = json!("network");
-            desired["sourceNetworkId"] = json!(network);
-            desired["sourcePortNumbers"] = json!([]);
-        } else {
-            let mut numbers = Vec::new();
-            for source in patch.sources {
-                if source == face {
-                    return Err(usage(
-                        "mirror source ports must be unique and differ from destination",
-                    ));
-                }
-                numbers.push(number_of(select_port(&device, source)?)?);
-            }
-            desired["sourceType"] = json!("ports");
-            desired["sourceNetworkId"] = Value::Null;
-            desired["sourcePortNumbers"] = json!(numbers);
-        }
-        desired["directionType"] = json!(patch.direction);
-    }
     let target = resource.target(&device);
+    let protected = client.protected_ports().to_vec();
     let keys = if patch.enabled {
         vec![
             "isEnabled",
@@ -923,7 +834,7 @@ pub async fn plan_mirror<'a, T: TokenSource>(
             Ok(Value::Object(state))
         },
         move |d| {
-            d["portMirroringConfig"] = desired;
+            d["portMirroringConfig"] = mirror_config(d, &patch, &protected, force)?;
             Ok(())
         },
     )?;
@@ -932,6 +843,103 @@ pub async fn plan_mirror<'a, T: TokenSource>(
         plan,
         target,
     })
+}
+
+/// Check the port guards on this device and return its mirroring configuration after the patch.
+fn mirror_config(
+    device: &Value,
+    patch: &MirrorPatch,
+    protected: &[ProtectedPort],
+    force: bool,
+) -> Result<Value, Error> {
+    let current = device
+        .get("portMirroringConfig")
+        .filter(|v| v.is_object())
+        .ok_or_else(|| unknown("mirroring configuration is unknown"))?;
+    boolean(current, "isEnabled")?;
+    if patch.network.is_some() {
+        for port in ports(device)? {
+            guard_port(device, port, protected, force, false)?;
+        }
+    }
+    let unique: HashSet<_> = patch.sources.iter().collect();
+    if unique.len() != patch.sources.len() {
+        return Err(usage("mirror source ports must be unique"));
+    }
+    let mut affected = patch.sources.clone();
+    affected.extend(patch.destination);
+    // Disabling/replacing a mirror also changes its previous ports.
+    if current["isEnabled"] == true {
+        match current["sourceType"].as_str() {
+            Some("ports") => {
+                let numbers = current["sourcePortNumbers"]
+                    .as_array()
+                    .ok_or_else(|| unknown("previous mirror source identities are unknown"))?;
+                let mut seen = HashSet::new();
+                for value in numbers {
+                    let api = value
+                        .as_u64()
+                        .ok_or_else(|| unknown("previous mirror source port is unknown"))?;
+                    if !seen.insert(api) {
+                        return Err(unknown("previous mirror source identities are duplicated"));
+                    }
+                    let port = ports(device)?
+                        .iter()
+                        .find(|p| p["portNumber"] == api)
+                        .ok_or_else(|| unknown("previous mirror source port is absent"))?;
+                    guard_port(device, port, protected, force, false)?;
+                }
+            }
+            Some("network") => {
+                for port in ports(device)? {
+                    guard_port(device, port, protected, force, false)?;
+                }
+            }
+            _ => return Err(unknown("previous mirror source type is unknown")),
+        }
+        let api = current["destinationPortNumber"]
+            .as_u64()
+            .ok_or_else(|| unknown("previous mirror destination is unknown"))?;
+        let port = ports(device)?
+            .iter()
+            .find(|p| p["portNumber"] == api)
+            .ok_or_else(|| unknown("previous mirror destination port is absent"))?;
+        guard_port(device, port, protected, force, false)?;
+    }
+    for face in affected {
+        guard_port(device, select_port(device, face)?, protected, force, false)?;
+    }
+    let mut desired = current.clone();
+    desired["isEnabled"] = json!(patch.enabled);
+    if patch.enabled {
+        let face = patch
+            .destination
+            .ok_or_else(|| usage("missing destination"))?;
+        desired["destinationPortNumber"] = json!(number_of(select_port(device, face)?)?);
+        if let Some(network) = &patch.network {
+            if network.is_empty() {
+                return Err(usage("network identifier must not be empty"));
+            }
+            desired["sourceType"] = json!("network");
+            desired["sourceNetworkId"] = json!(network);
+            desired["sourcePortNumbers"] = json!([]);
+        } else {
+            let mut numbers = Vec::new();
+            for &source in &patch.sources {
+                if source == face {
+                    return Err(usage(
+                        "mirror source ports must be unique and differ from destination",
+                    ));
+                }
+                numbers.push(number_of(select_port(device, source)?)?);
+            }
+            desired["sourceType"] = json!("ports");
+            desired["sourceNetworkId"] = Value::Null;
+            desired["sourcePortNumbers"] = json!(numbers);
+        }
+        desired["directionType"] = json!(patch.direction);
+    }
+    Ok(desired)
 }
 
 pub struct PowerCycle<'a, T> {

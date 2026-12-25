@@ -161,6 +161,7 @@ async fn visibility_rechecks_support_and_puts_full_object_then_verifies_owned_st
         caps(vec![POLICIES_CAPABILITY]),
         permissions(vec![VISIBILITY_PERMISSION]),
         reply_json(policy_payload(vec![])),
+        reply_json(before.clone()),
         reply_json(before),
         caps(vec![POLICIES_CAPABILITY]),
         permissions(vec![VISIBILITY_PERMISSION]),
@@ -198,7 +199,7 @@ async fn visibility_rechecks_support_and_puts_full_object_then_verifies_owned_st
     assert_eq!(report.readback_attempts, 1);
 
     let requests = server.finish();
-    assert_eq!(requests.len(), 9);
+    assert_eq!(requests.len(), 10);
     assert_request(
         &requests[0],
         "GET",
@@ -216,27 +217,27 @@ async fn visibility_rechecks_support_and_puts_full_object_then_verifies_owned_st
         &format!("/api/sites/{SITE}/applicationCategoryUsageConfiguration"),
     );
     assert_request(
-        &requests[4],
+        &requests[5],
         "GET",
         &format!("/api/sites/{SITE}/capabilities"),
     );
     assert_request(
-        &requests[5],
+        &requests[6],
         "GET",
         &format!("/api/sites/{SITE}/permissions"),
     );
-    assert_request(&requests[6], "GET", &format!("/api/sites/{SITE}/policies"));
+    assert_request(&requests[7], "GET", &format!("/api/sites/{SITE}/policies"));
     assert_request(
-        &requests[7],
+        &requests[8],
         "PUT",
         &format!("/api/sites/{SITE}/applicationCategoryUsageConfiguration"),
     );
     assert_request(
-        &requests[8],
+        &requests[9],
         "GET",
         &format!("/api/sites/{SITE}/applicationCategoryUsageConfiguration"),
     );
-    assert_eq!(request_json(&requests[7]), sent);
+    assert_eq!(request_json(&requests[8]), sent);
 }
 
 #[tokio::test]
@@ -275,9 +276,9 @@ async fn disappearing_permission_refuses_put_even_after_a_valid_plan() {
         permissions(vec![VISIBILITY_PERMISSION]),
         reply_json(policy_payload(vec![])),
         reply_json(current.clone()),
+        reply_json(current),
         caps(vec![POLICIES_CAPABILITY]),
         reply_json(json!({"permissions":[]})),
-        reply_json(current),
     ]);
     let client = make_client(&server, Duration::from_secs(1));
     let (backend, plan) = policies::set_visibility(&client, SITE, true)
@@ -289,13 +290,8 @@ async fn disappearing_permission_refuses_put_even_after_a_valid_plan() {
         .expect("permission loss should be a failed write report");
     assert_eq!(report.outcome, Outcome::Failed);
     assert_eq!(report.error_kind(), Some(ErrorKind::Unsupported));
-    assert_eq!(report.readback_attempts, 1);
-    assert_eq!(
-        report.observed,
-        Some(Visibility {
-            is_application_categorization_enabled: false
-        })
-    );
+    assert!(!report.request_attempted);
+    assert_eq!(report.readback_attempts, 0);
 
     let requests = server.finish();
     assert_eq!(requests.len(), 7);
@@ -318,17 +314,17 @@ async fn disappearing_permission_refuses_put_even_after_a_valid_plan() {
     assert_request(
         &requests[4],
         "GET",
-        &format!("/api/sites/{SITE}/capabilities"),
+        &format!("/api/sites/{SITE}/applicationCategoryUsageConfiguration"),
     );
     assert_request(
         &requests[5],
         "GET",
-        &format!("/api/sites/{SITE}/permissions"),
+        &format!("/api/sites/{SITE}/capabilities"),
     );
     assert_request(
         &requests[6],
         "GET",
-        &format!("/api/sites/{SITE}/applicationCategoryUsageConfiguration"),
+        &format!("/api/sites/{SITE}/permissions"),
     );
     assert!(requests.iter().all(|request| request.method != "PUT"));
 }
@@ -376,6 +372,7 @@ async fn visibility_without_policy_capability_skips_policy_read_and_still_verifi
     let server = MockServer::start(vec![
         caps(vec!["other-capability"]),
         permissions(vec![VISIBILITY_PERMISSION]),
+        reply_json(before.clone()),
         reply_json(before),
         caps(vec!["other-capability"]),
         permissions(vec![VISIBILITY_PERMISSION]),
@@ -392,7 +389,7 @@ async fn visibility_without_policy_capability_skips_policy_read_and_still_verifi
     assert_eq!(report.outcome, Outcome::Verified);
 
     let requests = server.finish();
-    assert_eq!(requests.len(), 7);
+    assert_eq!(requests.len(), 8);
     assert_request(
         &requests[0],
         "GET",
@@ -409,26 +406,26 @@ async fn visibility_without_policy_capability_skips_policy_read_and_still_verifi
         &format!("/api/sites/{SITE}/applicationCategoryUsageConfiguration"),
     );
     assert_request(
-        &requests[3],
+        &requests[4],
         "GET",
         &format!("/api/sites/{SITE}/capabilities"),
     );
     assert_request(
-        &requests[4],
+        &requests[5],
         "GET",
         &format!("/api/sites/{SITE}/permissions"),
     );
     assert_request(
-        &requests[5],
+        &requests[6],
         "PUT",
         &format!("/api/sites/{SITE}/applicationCategoryUsageConfiguration"),
     );
     assert_request(
-        &requests[6],
+        &requests[7],
         "GET",
         &format!("/api/sites/{SITE}/applicationCategoryUsageConfiguration"),
     );
-    assert_eq!(request_json(&requests[5]), after);
+    assert_eq!(request_json(&requests[6]), after);
 }
 
 #[tokio::test]
@@ -460,13 +457,13 @@ async fn traffic_policy_added_after_plan_refuses_put() {
         permissions(vec![VISIBILITY_PERMISSION]),
         reply_json(policy_payload(vec![])),
         reply_json(current.clone()),
+        reply_json(current),
         caps(vec![POLICIES_CAPABILITY]),
         permissions(vec![VISIBILITY_PERMISSION]),
         reply_json(policy_payload(vec![json!({
             "id":"traffic-policy","name":"Application visibility policy",
             "policyType":"traffic","isEnabled":false
         })])),
-        reply_json(current),
     ]);
     let client = make_client(&server, Duration::from_secs(1));
     let (backend, plan) = policies::set_visibility(&client, SITE, true)
@@ -499,19 +496,19 @@ async fn traffic_policy_added_after_plan_refuses_put() {
     assert_request(
         &requests[4],
         "GET",
-        &format!("/api/sites/{SITE}/capabilities"),
+        &format!("/api/sites/{SITE}/applicationCategoryUsageConfiguration"),
     );
     assert_request(
         &requests[5],
         "GET",
+        &format!("/api/sites/{SITE}/capabilities"),
+    );
+    assert_request(
+        &requests[6],
+        "GET",
         &format!("/api/sites/{SITE}/permissions"),
     );
-    assert_request(&requests[6], "GET", &format!("/api/sites/{SITE}/policies"));
-    assert_request(
-        &requests[7],
-        "GET",
-        &format!("/api/sites/{SITE}/applicationCategoryUsageConfiguration"),
-    );
+    assert_request(&requests[7], "GET", &format!("/api/sites/{SITE}/policies"));
     assert!(requests.iter().all(|request| request.method != "PUT"));
 }
 

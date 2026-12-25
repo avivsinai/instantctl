@@ -382,8 +382,9 @@ pub async fn update<'a, T: TokenSource>(
     }
     paths.sort_unstable();
     paths.dedup();
-    NamedMutation::update(client, collection, row.clone(), paths, |body| {
-        patch.apply(body, template)
+    let template = template.cloned();
+    NamedMutation::update(client, collection, row.clone(), paths, move |body| {
+        patch.apply(body, template.as_ref())
     })
 }
 pub async fn create<'a, T: TokenSource>(

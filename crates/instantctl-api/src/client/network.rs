@@ -267,7 +267,7 @@ impl<'a, T: TokenSource> NetworkMutation<'a, T> {
             id,
         };
         let (backend, plan) =
-            FullObjectPut::prepare(resource, network.0.clone(), observe, |body| {
+            FullObjectPut::prepare(resource, network.0.clone(), observe, move |body| {
                 patch.apply(body, false)
             })?;
         Ok((

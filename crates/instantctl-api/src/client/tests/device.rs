@@ -81,6 +81,7 @@ async fn rename_puts_the_complete_selected_object_and_verifies_only_the_owned_na
     readback["lastSeenAt"] = json!("newer-metadata");
     let server = MockServer::start(vec![
         Reply::json(200, inventory(vec![device()])),
+        Reply::json(200, inventory(vec![device()])),
         Reply::json(
             200,
             br#"{"kind":"inventory","id":"aa:bb:cc:dd:ee:ff"}"#.to_vec(),
@@ -105,15 +106,15 @@ async fn rename_puts_the_complete_selected_object_and_verifies_only_the_owned_na
     assert_eq!(report.observed, Some(json!("Hallway AP  ")));
 
     let requests = server.finish();
-    assert_eq!(requests.len(), 3);
+    assert_eq!(requests.len(), 4);
     assert_inventory_get(&requests[0]);
-    assert_write_path(&requests[1]);
+    assert_write_path(&requests[2]);
     assert_eq!(
-        serde_json::from_slice::<Value>(&requests[1].body).expect("full device JSON"),
+        serde_json::from_slice::<Value>(&requests[2].body).expect("full device JSON"),
         expected_put,
         "PUT must preserve fields outside the rename"
     );
-    assert_inventory_get(&requests[2]);
+    assert_inventory_get(&requests[3]);
 }
 
 #[tokio::test]
@@ -130,6 +131,7 @@ async fn static_management_update_preserves_unknown_config_and_omits_cleared_sec
     let mut readback = expected_put.clone();
     readback["uptimeInSeconds"] = json!(3610);
     let server = MockServer::start(vec![
+        Reply::json(200, inventory(vec![device()])),
         Reply::json(200, inventory(vec![device()])),
         Reply::json(
             200,
@@ -158,15 +160,15 @@ async fn static_management_update_preserves_unknown_config_and_omits_cleared_sec
         .expect("management IP mutation should report");
     assert_eq!(report.outcome, Outcome::Verified);
     let requests = server.finish();
-    assert_eq!(requests.len(), 3);
+    assert_eq!(requests.len(), 4);
     assert_inventory_get(&requests[0]);
-    assert_write_path(&requests[1]);
+    assert_write_path(&requests[2]);
     assert_eq!(
-        serde_json::from_slice::<Value>(&requests[1].body).expect("full device JSON"),
+        serde_json::from_slice::<Value>(&requests[2].body).expect("full device JSON"),
         expected_put,
         "PUT must preserve unknown nested fields and remove the cleared owned field"
     );
-    assert_inventory_get(&requests[2]);
+    assert_inventory_get(&requests[3]);
 }
 
 #[tokio::test]
@@ -174,6 +176,7 @@ async fn led_update_writes_only_the_supported_led_mode_and_verifies_it() {
     let mut expected_put = device();
     expected_put["ledMode"] = json!("led_quiet");
     let server = MockServer::start(vec![
+        Reply::json(200, inventory(vec![device()])),
         Reply::json(200, inventory(vec![device()])),
         Reply::json(
             200,
@@ -197,14 +200,14 @@ async fn led_update_writes_only_the_supported_led_mode_and_verifies_it() {
     assert_eq!(report.outcome, Outcome::Verified);
     assert_eq!(report.observed, Some(json!("led_quiet")));
     let requests = server.finish();
-    assert_eq!(requests.len(), 3);
+    assert_eq!(requests.len(), 4);
     assert_inventory_get(&requests[0]);
-    assert_write_path(&requests[1]);
+    assert_write_path(&requests[2]);
     assert_eq!(
-        serde_json::from_slice::<Value>(&requests[1].body).expect("full device JSON"),
+        serde_json::from_slice::<Value>(&requests[2].body).expect("full device JSON"),
         expected_put
     );
-    assert_inventory_get(&requests[2]);
+    assert_inventory_get(&requests[3]);
 }
 
 #[tokio::test]
@@ -299,6 +302,7 @@ async fn failed_put_with_matching_readback_is_reported_as_request_failure_withou
     changed["name"] = json!("New AP");
     let server = MockServer::start(vec![
         Reply::json(200, inventory(vec![device()])),
+        Reply::json(200, inventory(vec![device()])),
         Reply::json(503, b"unavailable".to_vec()),
         Reply::json(200, inventory(vec![changed])),
     ]);
@@ -319,10 +323,10 @@ async fn failed_put_with_matching_readback_is_reported_as_request_failure_withou
     assert_eq!(report.error_kind(), Some(ErrorKind::General));
     assert_eq!(report.observed, Some(json!("New AP")));
     let requests = server.finish();
-    assert_eq!(requests.len(), 3);
+    assert_eq!(requests.len(), 4);
     assert_inventory_get(&requests[0]);
-    assert_write_path(&requests[1]);
-    assert_inventory_get(&requests[2]);
+    assert_write_path(&requests[2]);
+    assert_inventory_get(&requests[3]);
 }
 
 #[tokio::test(start_paused = true)]
@@ -334,6 +338,7 @@ async fn missing_owned_name_in_readback_does_not_verify_the_update() {
         .expect("device object")
         .remove("name");
     let server = MockServer::start(vec![
+        Reply::json(200, inventory(vec![device()])),
         Reply::json(200, inventory(vec![device()])),
         Reply::json(200, br#"{"ok":true}"#.to_vec()),
         Reply::json(200, inventory(vec![missing_name])),
@@ -364,10 +369,10 @@ async fn missing_owned_name_in_readback_does_not_verify_the_update() {
             .is_some_and(|error| error.message.contains("name is missing"))
     );
     let requests = server.finish();
-    assert_eq!(requests.len(), 3);
+    assert_eq!(requests.len(), 4);
     assert_inventory_get(&requests[0]);
-    assert_write_path(&requests[1]);
-    assert_inventory_get(&requests[2]);
+    assert_write_path(&requests[2]);
+    assert_inventory_get(&requests[3]);
 }
 
 #[tokio::test]

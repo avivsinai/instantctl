@@ -438,6 +438,7 @@ async fn site_setting_updates_prepare_then_put_once_and_verify_only_requested_fi
     {
         let server = MockServer::start(vec![
             Reply::json(200, serde_json::to_vec(&current_object).unwrap()),
+            Reply::json(200, serde_json::to_vec(&current_object).unwrap()),
             Reply::json(200, br#"{}"#.to_vec()),
             Reply::json(200, serde_json::to_vec(&readback).unwrap()),
         ]);
@@ -465,23 +466,24 @@ async fn site_setting_updates_prepare_then_put_once_and_verify_only_requested_fi
 
         let mut requests = planning_requests;
         requests.extend(server.finish());
-        assert_eq!(requests.len(), 3, "one read, one write, one readback");
+        assert_eq!(requests.len(), 4, "two reads, one write, one readback");
         assert_eq!(requests[0].method, "GET");
         assert_eq!(requests[0].target, format!("/api/sites/{SITE}/{segment}"));
-        assert_eq!(requests[1].method, "PUT");
-        assert_eq!(requests[1].target, format!("/api/sites/{SITE}/{segment}"));
+        assert_eq!(requests[2].method, "PUT");
+        assert_eq!(requests[2].target, format!("/api/sites/{SITE}/{segment}"));
         assert_eq!(
-            serde_json::from_slice::<Value>(&requests[1].body).unwrap(),
+            serde_json::from_slice::<Value>(&requests[2].body).unwrap(),
             expected_put,
             "PUT must preserve the complete resource and alter only requested fields"
         );
-        assert_eq!(requests[2].method, "GET");
-        assert_eq!(requests[2].target, format!("/api/sites/{SITE}/{segment}"));
+        assert_eq!(requests[3].method, "GET");
+        assert_eq!(requests[3].target, format!("/api/sites/{SITE}/{segment}"));
     }
 
     let mut wrong_extend_readback = extend_network_before.clone();
     wrong_extend_readback["portalMetadata"]["revision"] = json!(9);
     let server = MockServer::start(vec![
+        Reply::json(200, serde_json::to_vec(&extend_network_before).unwrap()),
         Reply::json(200, serde_json::to_vec(&extend_network_before).unwrap()),
         Reply::json(200, br#"{}"#.to_vec()),
         Reply::json(200, serde_json::to_vec(&wrong_extend_readback).unwrap()),
@@ -511,24 +513,24 @@ async fn site_setting_updates_prepare_then_put_once_and_verify_only_requested_fi
         Some(json!({"isExtendNetworkOutdoorMesh":false}))
     );
     let requests = server.finish();
-    assert_eq!(requests.len(), 3);
+    assert_eq!(requests.len(), 4);
     assert_eq!(requests[0].method, "GET");
     assert_eq!(
         requests[0].target,
         format!("/api/sites/{SITE}/extendNetwork")
     );
-    assert_eq!(requests[1].method, "PUT");
+    assert_eq!(requests[2].method, "PUT");
     assert_eq!(
-        requests[1].target,
+        requests[2].target,
         format!("/api/sites/{SITE}/extendNetwork")
     );
     assert_eq!(
-        serde_json::from_slice::<Value>(&requests[1].body).unwrap(),
+        serde_json::from_slice::<Value>(&requests[2].body).unwrap(),
         extend_outdoor_put
     );
-    assert_eq!(requests[2].method, "GET");
+    assert_eq!(requests[3].method, "GET");
     assert_eq!(
-        requests[2].target,
+        requests[3].target,
         format!("/api/sites/{SITE}/extendNetwork")
     );
 

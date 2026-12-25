@@ -275,8 +275,8 @@ impl<'a, T: TokenSource> WlanMutation<'a, T> {
             id,
         };
         let (backend, plan) =
-            FullObjectPut::prepare(resource, network.0.clone(), observe, |body| {
-                patch.apply(body)
+            FullObjectPut::prepare(resource, network.0.clone(), observe, move |body| {
+                patch.clone().apply(body)
             })?;
         let mutation = Self {
             client,

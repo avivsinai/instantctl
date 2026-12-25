@@ -42,7 +42,12 @@ async fn port_set_preserves_full_object_and_ignores_telemetry() {
     let mut observed = desired.clone();
     observed["uptimeInSeconds"] = json!(42);
     observed["ethernetPorts"][0]["isLinkUp"] = json!(false);
-    let server = MockServer::start(vec![inv(original), Reply::empty(204), inv(observed)]);
+    let server = MockServer::start(vec![
+        inv(original.clone()),
+        inv(original),
+        Reply::empty(204),
+        inv(observed),
+    ]);
     let api = make_client(&server, Duration::from_secs(2));
     let p = plan_port_set(&api, SITE, "Switch", 1, patch(), false)
         .await
@@ -53,16 +58,92 @@ async fn port_set_preserves_full_object_and_ignores_telemetry() {
         .unwrap();
     assert_eq!(result.outcome, Outcome::Verified);
     let requests = server.finish();
-    assert_eq!(requests.len(), 3);
-    assert_eq!(requests[1].method, "PUT");
+    assert_eq!(requests.len(), 4);
+    assert_eq!(requests[2].method, "PUT");
     assert_eq!(
-        requests[1].target,
+        requests[2].target,
         format!("/api/sites/{SITE}/inventory/{MAC}")
     );
     assert_eq!(
-        serde_json::from_slice::<Value>(&requests[1].body).unwrap(),
+        serde_json::from_slice::<Value>(&requests[2].body).unwrap(),
         desired
     );
+}
+#[tokio::test(start_paused = true)]
+async fn port_set_keeps_a_change_made_to_another_port_after_the_plan() {
+    let _clock = keep_clock_paused().await;
+    let mut changed = device();
+    changed["ethernetPorts"][1]["name"] = json!("colleague");
+    let mut desired = changed.clone();
+    desired["ethernetPorts"][0]["userDeactivated"] = json!(true);
+    let server = MockServer::start(vec![
+        inv(device()),
+        inv(changed),
+        Reply::empty(204),
+        inv(desired.clone()),
+    ]);
+    let api = make_client(&server, Duration::from_secs(1));
+    let p = plan_port_set(&api, SITE, MAC, 1, patch(), false)
+        .await
+        .unwrap();
+    let report = apply_readback_once(&p.backend, &p.plan, Duration::from_secs(1))
+        .await
+        .unwrap();
+    let requests = server.finish();
+    let put = requests.iter().find(|r| r.method == "PUT").unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&put.body).unwrap(),
+        desired,
+        "the PUT must be built from the object as it is after the confirmation"
+    );
+    assert_eq!(report.outcome, Outcome::Verified);
+}
+#[tokio::test(start_paused = true)]
+async fn port_set_refuses_when_its_own_setting_changed_after_the_plan() {
+    let _clock = keep_clock_paused().await;
+    let mut changed = device();
+    changed["ethernetPorts"][0]["name"] = json!("colleague");
+    let server = MockServer::start(vec![inv(device()), inv(changed)]);
+    let api = make_client(&server, Duration::from_secs(1));
+    let rename = PortPatch {
+        name: Some("printer".into()),
+        ..Default::default()
+    };
+    let p = plan_port_set(&api, SITE, MAC, 1, rename, false)
+        .await
+        .unwrap();
+    let report = apply_readback_once(&p.backend, &p.plan, Duration::from_secs(1))
+        .await
+        .unwrap();
+    assert!(
+        server.finish().iter().all(|r| r.method == "GET"),
+        "the write replaced a value that the user did not see in the plan"
+    );
+    assert_eq!(report.error_kind(), Some(ErrorKind::Usage));
+}
+#[tokio::test(start_paused = true)]
+async fn port_set_that_changes_nothing_sends_no_write() {
+    let _clock = keep_clock_paused().await;
+    let server = MockServer::start(vec![inv(device())]);
+    let api = make_client(&server, Duration::from_secs(1));
+    let unchanged = PortPatch {
+        enabled: Some(true),
+        ..Default::default()
+    };
+    let p = plan_port_set(&api, SITE, MAC, 1, unchanged, false)
+        .await
+        .unwrap();
+    let report = apply_readback_once(&p.backend, &p.plan, Duration::from_secs(1))
+        .await
+        .unwrap();
+    assert!(
+        server.finish().iter().all(|r| r.method == "GET"),
+        "an apply that changes nothing sent a write"
+    );
+    let report_json = serde_json::to_value(&report).unwrap();
+    assert_eq!(report_json["outcome"], "unchanged");
+    assert_eq!(report_json["request_attempted"], false);
+    assert_eq!(report.error_kind(), None);
 }
 #[tokio::test]
 async fn protected_ports_refuse_before_write_and_force_never_reaches_cycle() {
@@ -102,7 +183,12 @@ async fn ordinary_faceplates_are_not_site_specific_protected_ports() {
         d["ethernetPorts"][0]["faceplatePortNumber"] = json!(faceplate);
         let mut after = d.clone();
         after["ethernetPorts"][0]["userDeactivated"] = json!(true);
-        let server = MockServer::start(vec![inv(d.clone()), Reply::empty(204), inv(after)]);
+        let server = MockServer::start(vec![
+            inv(d.clone()),
+            inv(d.clone()),
+            Reply::empty(204),
+            inv(after),
+        ]);
         let api = make_client(&server, Duration::from_secs(1));
         let p = plan_port_set(&api, SITE, MAC, faceplate, patch(), false)
             .await
@@ -114,7 +200,7 @@ async fn ordinary_faceplates_are_not_site_specific_protected_ports() {
                 .outcome,
             Outcome::Verified
         );
-        assert_eq!(server.finish()[1].method, "PUT");
+        assert_eq!(server.finish()[2].method, "PUT");
 
         let server = MockServer::start(vec![inv(d), clients(vec![summary(false)])]);
         let api = make_client(&server, Duration::from_secs(1));
@@ -140,7 +226,12 @@ async fn configured_protected_ports_match_switch_identity_and_physical_faceplate
 
         let mut after = device();
         after["ethernetPorts"][0]["userDeactivated"] = json!(true);
-        let server = MockServer::start(vec![inv(device()), Reply::empty(204), inv(after)]);
+        let server = MockServer::start(vec![
+            inv(device()),
+            inv(device()),
+            Reply::empty(204),
+            inv(after),
+        ]);
         let api = make_client(&server, Duration::from_secs(1))
             .with_protected_ports(std::slice::from_ref(&entry))
             .unwrap();
@@ -154,7 +245,7 @@ async fn configured_protected_ports_match_switch_identity_and_physical_faceplate
                 .outcome,
             Outcome::Verified
         );
-        assert_eq!(server.finish()[1].method, "PUT");
+        assert_eq!(server.finish()[2].method, "PUT");
 
         let server = MockServer::start(vec![inv(device())]);
         let api = make_client(&server, Duration::from_secs(1))
@@ -419,6 +510,58 @@ async fn client_cycle_refuses_when_the_client_moves_to_a_protected_port() {
     );
     assert_eq!(written.unwrap_err().kind, ErrorKind::Usage);
 }
+#[tokio::test(start_paused = true)]
+async fn power_cycle_refused_before_the_request_is_reported_at_once() {
+    let _clock = keep_clock_paused().await;
+    let mut moved = summary(false);
+    moved["connectedToPorts"][0]["portNumber"] = json!(1);
+
+    let server = MockServer::start(vec![
+        inv(device()),
+        clients(vec![summary(false)]),
+        inv(device()),
+        clients(vec![moved.clone()]),
+    ]);
+    let api = make_client(&server, Duration::from_secs(1));
+    let p = plan_power_cycle(&api, SITE, MAC, 1).await.unwrap();
+    let report = apply_readback_once(&p.backend, &p.plan, Duration::from_secs(1))
+        .await
+        .unwrap();
+    assert_eq!(
+        report.readback_attempts, 0,
+        "port power-cycle was read back"
+    );
+    assert_eq!(report.outcome, Outcome::Failed);
+    assert_eq!(
+        serde_json::to_value(&report).unwrap()["request_attempted"],
+        false
+    );
+    assert!(server.finish().iter().all(|r| r.method == "GET"));
+
+    let server = MockServer::start(vec![
+        clients(vec![summary(false)]),
+        inv(device()),
+        clients(vec![moved]),
+        inv(device()),
+    ]);
+    let api = make_client(&server, Duration::from_secs(1));
+    let (backend, plan) = ClientMutation::plan(&api, SITE, CLIENT_MAC, Change::PowerCycle)
+        .await
+        .unwrap();
+    let report = apply_readback_once(&backend, &plan, Duration::from_secs(1))
+        .await
+        .unwrap();
+    assert_eq!(
+        report.readback_attempts, 0,
+        "client power-cycle was read back"
+    );
+    assert_eq!(report.error_kind(), Some(ErrorKind::Usage));
+    assert_eq!(
+        serde_json::to_value(&report).unwrap()["request_attempted"],
+        false
+    );
+    assert!(server.finish().iter().all(|r| r.method == "GET"));
+}
 #[tokio::test]
 async fn cycle_missing_ambiguous_and_already_cycling_refuse() {
     for (rows, expected) in [
@@ -491,7 +634,12 @@ async fn lag_create_full_put_and_reset_action_use_api_members() {
     desired["ethernetPorts"][2]["trunkNumber"] = json!(1);
     desired["trunkPorts"][0]["trunkType"] = json!("lacp");
     desired["trunkPorts"][0]["userDeactivated"] = json!(false);
-    let server = MockServer::start(vec![inv(device()), Reply::empty(204), inv(desired.clone())]);
+    let server = MockServer::start(vec![
+        inv(device()),
+        inv(device()),
+        Reply::empty(204),
+        inv(desired.clone()),
+    ]);
     let api = make_client(&server, Duration::from_secs(1));
     let p = plan_lag_create(&api, SITE, MAC, 1, vec![1, 3], "lacp", false)
         .await
@@ -505,7 +653,7 @@ async fn lag_create_full_put_and_reset_action_use_api_members() {
         Outcome::Verified
     );
     assert_eq!(
-        serde_json::from_slice::<Value>(&server.finish()[1].body).unwrap(),
+        serde_json::from_slice::<Value>(&server.finish()[2].body).unwrap(),
         desired
     );
     let server = MockServer::start(vec![inv(desired.clone())]);
@@ -591,7 +739,12 @@ async fn mirror_preserves_unknown_fields_and_translates_faceplate_numbers() {
     desired["portMirroringConfig"]["sourcePortNumbers"] = json!([0]);
     let mut readback = desired.clone();
     readback["portMirroringConfig"]["vendor"] = json!({"changed":true});
-    let server = MockServer::start(vec![inv(device()), Reply::empty(204), inv(readback)]);
+    let server = MockServer::start(vec![
+        inv(device()),
+        inv(device()),
+        Reply::empty(204),
+        inv(readback),
+    ]);
     let api = make_client(&server, Duration::from_secs(1));
     let p = plan_mirror(
         &api,
@@ -616,7 +769,7 @@ async fn mirror_preserves_unknown_fields_and_translates_faceplate_numbers() {
         Outcome::Verified
     );
     assert_eq!(
-        serde_json::from_slice::<Value>(&server.finish()[1].body).unwrap(),
+        serde_json::from_slice::<Value>(&server.finish()[2].body).unwrap(),
         desired
     );
 }

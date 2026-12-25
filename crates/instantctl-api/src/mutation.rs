@@ -1,4 +1,11 @@
-use std::{future::Future, marker::PhantomData, time::Duration};
+use std::{
+    future::Future,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
 
 use serde::Serialize;
 use serde_json::Value;
@@ -34,11 +41,15 @@ pub enum Outcome {
     Unverified,
     RequestFailedStateMatches,
     Failed,
+    /// The portal already had the desired state, so no change was sent.
+    Unchanged,
 }
 
 #[derive(Debug, Serialize)]
 pub struct Report<S> {
     pub outcome: Outcome,
+    /// False when the write ended before a request that can change the portal.
+    pub request_attempted: bool,
     pub observed: Option<S>,
     pub readback_attempts: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -50,7 +61,7 @@ pub struct Report<S> {
 impl<S> Report<S> {
     pub fn error_kind(&self) -> Option<ErrorKind> {
         match self.outcome {
-            Outcome::Verified => None,
+            Outcome::Verified | Outcome::Unchanged => None,
             Outcome::Unverified => Some(ErrorKind::Unverified),
             Outcome::RequestFailedStateMatches | Outcome::Failed => Some(
                 self.request_error
@@ -61,7 +72,42 @@ impl<S> Report<S> {
     }
 }
 
+#[derive(Default)]
+struct WriteTrace {
+    portal_used: AtomicBool,
+    change_sent: AtomicBool,
+}
+
+tokio::task_local! {
+    static WRITE_TRACE: Arc<WriteTrace>;
+}
+
+/// Record a request of the current write; `change` marks one that is not a GET.
+pub(crate) fn note_portal_request(change: bool) {
+    let _ = WRITE_TRACE.try_with(|trace| {
+        trace.portal_used.store(true, Ordering::Relaxed);
+        trace.change_sent.fetch_or(change, Ordering::Relaxed);
+    });
+}
+
+/// Run one write until the deadline. Return its error, and whether it was
+/// attempted. A write that does not use the portal client always counts as attempted.
+pub(crate) async fn send_once(
+    deadline: Instant,
+    timed_out: Error,
+    write: impl Future<Output = Result<(), Error>>,
+) -> (Option<Error>, bool) {
+    let trace = Arc::new(WriteTrace::default());
+    let result = WRITE_TRACE
+        .scope(Arc::clone(&trace), timeout_at(deadline, write))
+        .await;
+    let attempted =
+        trace.change_sent.load(Ordering::Relaxed) || !trace.portal_used.load(Ordering::Relaxed);
+    (result.unwrap_or(Err(timed_out)).err(), attempted)
+}
+
 /// Bound the single write and its readback polling by one monotonic deadline.
+/// A refused write is not read back, and a rejected one is read back once.
 pub async fn apply_once<M: Mutation>(
     mutation: &M,
     plan: &Plan<M::State>,
@@ -76,21 +122,37 @@ pub async fn apply_once<M: Mutation>(
     let deadline = Instant::now()
         .checked_add(timeout)
         .ok_or_else(|| Error::new(ErrorKind::Config, "mutation timeout is too large"))?;
-    let request_error = match timeout_at(deadline, mutation.write(&plan.desired)).await {
-        Ok(result) => result.err(),
-        Err(_) => Some(Error::new(ErrorKind::General, "mutation request timed out")),
-    };
+    let (request_error, request_attempted) = send_once(
+        deadline,
+        Error::new(ErrorKind::General, "mutation request timed out"),
+        mutation.write(&plan.desired),
+    )
+    .await;
+    let rejected = request_error.as_ref().is_some_and(|error| {
+        matches!(
+            error.kind,
+            ErrorKind::Auth | ErrorKind::NotFound | ErrorKind::ClientError
+        )
+    });
     let mut report = Report {
         outcome: if request_error.is_some() {
             Outcome::Failed
         } else {
             Outcome::Unverified
         },
+        request_attempted,
         observed: None,
         readback_attempts: 0,
         request_error,
         readback_error: None,
     };
+    if !request_attempted {
+        if report.request_error.is_none() {
+            report.outcome = Outcome::Unchanged;
+            report.observed = Some(plan.desired.clone());
+        }
+        return Ok(report);
+    }
 
     while Instant::now() < deadline {
         report.readback_attempts += 1;
@@ -121,6 +183,9 @@ pub async fn apply_once<M: Mutation>(
                 break;
             }
         }
+        if rejected {
+            break;
+        }
         sleep_until((Instant::now() + Duration::from_millis(400)).min(deadline)).await;
     }
     Ok(report)
@@ -132,12 +197,15 @@ pub(crate) trait ObjectResource: Sync {
     fn put_object(&self, body: &Value) -> impl Future<Output = Result<(), Error>> + Send;
 }
 
-/// Preserve the fetched object and verify only the state this operation owns.
+type Patch = Box<dyn Fn(&mut Value) -> Result<(), Error> + Send + Sync>;
+
+/// Patch the object as it is at write time, and verify only the state this
+/// operation owns. Changes that others made to the rest of the object stay.
 pub(crate) struct FullObjectPut<R, S, F> {
     resource: R,
-    desired_body: Value,
+    current: S,
     observe: F,
-    state: PhantomData<S>,
+    patch: Patch,
 }
 
 impl<R, S, F> FullObjectPut<R, S, F>
@@ -146,36 +214,47 @@ where
     S: Clone + PartialEq + Send + Sync,
     F: Fn(&Value) -> Result<S, Error> + Sync,
 {
+    /// `patch` runs again on the fresh object before the PUT, so a guard that
+    /// must hold at write time belongs in it.
     pub(crate) fn prepare(
         resource: R,
         current_body: Value,
         observe: F,
-        patch: impl FnOnce(&mut Value) -> Result<(), Error>,
+        patch: impl Fn(&mut Value) -> Result<(), Error> + Send + Sync + 'static,
     ) -> Result<(Self, Plan<S>), Error> {
-        if !current_body.is_object() {
-            return Err(Error::new(
-                ErrorKind::General,
-                "portal resource is not a JSON object",
-            ));
-        }
+        require_object(&current_body)?;
         let current = observe(&current_body)?;
-        let mut desired_body = current_body;
-        patch(&mut desired_body)?;
-        if !desired_body.is_object() {
+        let backend = Self {
+            resource,
+            current: current.clone(),
+            observe,
+            patch: Box::new(patch),
+        };
+        let (_, desired) = backend.patched(&current_body)?;
+        Ok((backend, Plan { current, desired }))
+    }
+
+    fn patched(&self, body: &Value) -> Result<(Value, S), Error> {
+        let mut patched = body.clone();
+        (self.patch)(&mut patched)?;
+        if !patched.is_object() {
             return Err(Error::new(
                 ErrorKind::Config,
                 "full-object update must preserve a JSON object",
             ));
         }
-        let desired = observe(&desired_body)?;
-        Ok((
-            Self {
-                resource,
-                desired_body,
-                observe,
-                state: PhantomData,
-            },
-            Plan { current, desired },
+        let state = (self.observe)(&patched)?;
+        Ok((patched, state))
+    }
+}
+
+fn require_object(body: &Value) -> Result<(), Error> {
+    if body.is_object() {
+        Ok(())
+    } else {
+        Err(Error::new(
+            ErrorKind::General,
+            "portal resource is not a JSON object",
         ))
     }
 }
@@ -193,12 +272,24 @@ where
     }
 
     async fn write(&self, desired: &S) -> Result<(), Error> {
-        if (self.observe)(&self.desired_body)? != *desired {
+        let fresh = self.resource.read_object().await?;
+        require_object(&fresh)?;
+        if (self.observe)(&fresh)? != self.current {
+            return Err(Error::new(
+                ErrorKind::Usage,
+                "the setting changed after the plan was shown; run the command again",
+            ));
+        }
+        let (body, state) = self.patched(&fresh)?;
+        if state != *desired {
             return Err(Error::new(
                 ErrorKind::Config,
                 "desired state does not match the prepared update",
             ));
         }
-        self.resource.put_object(&self.desired_body).await
+        if body == fresh {
+            return Ok(());
+        }
+        self.resource.put_object(&body).await
     }
 }
