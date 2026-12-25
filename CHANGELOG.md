@@ -50,7 +50,7 @@ Changes to this project are recorded here.
 - `event list --since` without `--follow` now says on stderr how many events it
   leaves out because they have no time.
 - Allow list, watchlist, client tag, client IP reservation, shared service, user
-  role, and maintenance mode commands send no request when the portal already has
+  role, and maintenance mode commands send no change when the portal already has
   the requested state. They report `unchanged`, as the settings updates do.
 - `port profile set` checks the port guards again on the fresh copy of the
   profile, so it refuses if the profile was assigned to an uplink, LAG, or
