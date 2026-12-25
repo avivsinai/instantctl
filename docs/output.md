@@ -8,6 +8,12 @@ Tables and messages show control characters and bidirectional overrides as
 escapes, for example `\u{1b}`, so a name from the network cannot control the
 terminal. JSON and YAML keep the text that the portal sent.
 
+A warning goes to stderr and does not change the exit code. It is a record in the
+selected format with `kind` set to `warning` and a `message`. Only
+`event list --follow` writes its warnings as text lines that start with
+`warning:`. The plan and the progress of a mutation also go to stderr, as records
+without a `kind`.
+
 JSON errors contain a `kind` and a human-readable `message`. Successful
 mutation output includes the outcome, the observed state, and whether a request
 was attempted. A successful request with matching fresh readback is reported
