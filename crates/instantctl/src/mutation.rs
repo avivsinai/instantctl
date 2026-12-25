@@ -149,7 +149,11 @@ mod tests {
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
     use clap::Parser;
-    use instantctl_api::mutation::{Mutation, Plan};
+    use instantctl_api::secret::SecretString;
+    use instantctl_api::{
+        Client, TokenSource,
+        mutation::{Mutation, Plan},
+    };
 
     use super::*;
 
@@ -224,6 +228,48 @@ mod tests {
             },
             _ => panic!("expected device command"),
         }
+    }
+
+    /// Its token fails, so a request stops before it leaves the client.
+    struct NoToken;
+    impl TokenSource for NoToken {
+        async fn token(&self) -> Result<SecretString, Error> {
+            Err(Error::new(ErrorKind::Auth, "no token in this test"))
+        }
+    }
+
+    /// Uses the portal client, but ends its write without a change request.
+    struct AlreadyDone(Client<NoToken>);
+    impl Mutation for AlreadyDone {
+        type State = bool;
+        async fn read(&self) -> Result<bool, Error> {
+            Ok(true)
+        }
+        async fn write(&self, _: &bool) -> Result<(), Error> {
+            assert!(self.0.get("/sites").await.is_err());
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn unchanged_outcome_is_reported_as_success_without_a_request() {
+        let result = execute(
+            &AlreadyDone(Client::new(NoToken, Duration::from_secs(1)).unwrap()),
+            plan(true, true),
+            "client.watchlist.add",
+            json!({"id":"client-1"}),
+            Options {
+                apply: true,
+                yes: true,
+            },
+            &context(Duration::from_secs(1), CredentialSource::Environment),
+        )
+        .await
+        .unwrap();
+        assert_eq!(result.data["outcome"], "unchanged");
+        assert_eq!(result.data["request_attempted"], false);
+        assert_eq!(result.data["observed"], true);
+        assert_eq!(result.status.code(), 0);
     }
 
     #[tokio::test]

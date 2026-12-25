@@ -11,7 +11,7 @@ use instantctl_api::{
     client::monitoring::{Alert, Event},
 };
 use jiff::{Span, SpanRelativeTo, Timestamp};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::site::read;
 use crate::{
@@ -44,6 +44,7 @@ pub enum EventCommand {
 #[derive(Debug, ClapArgs)]
 pub struct ListArgs {
     /// Include events at or after this RFC3339 time or duration ago (e.g. 2h, 1d).
+    /// Events with no time are left out.
     #[arg(long, allow_hyphen_values = true, value_parser = since_argument)]
     pub since: Option<Timestamp>,
     /// Poll until Ctrl+C. JSON output is one object per line. A warning on
@@ -91,8 +92,8 @@ pub async fn run(
     let api = read::client(context)?;
     if !args.follow {
         let site = read::site_id(&api, context).await?;
-        let events = ordered(&api.events(&site).await?, since)?;
-        output::write_data(out, context.format, &event_rows(&events)?)?;
+        let events = api.events(&site).await?;
+        write_list(&events, since, context.format, out, &mut io::stderr())?;
         return Ok(ExitStatus::Success);
     }
 
@@ -176,6 +177,31 @@ fn ordered(events: &[Event], since: Option<Timestamp>) -> Result<Vec<Event>, Err
     timed.retain(|(time, _)| since.is_none_or(|since| time.is_some_and(|time| time >= since)));
     timed.sort_by(|(a_time, a), (b_time, b)| a_time.cmp(b_time).then_with(|| a.id.cmp(&b.id)));
     Ok(timed.into_iter().map(|(_, event)| event.clone()).collect())
+}
+
+fn write_list(
+    events: &[Event],
+    since: Option<Timestamp>,
+    format: Format,
+    out: &mut impl Write,
+    warnings: &mut impl Write,
+) -> anyhow::Result<()> {
+    output::write_data(out, format, &event_rows(&ordered(events, since)?)?)?;
+    let undated = events
+        .iter()
+        .filter(|event| event.occurrence_time.is_none())
+        .count();
+    if since.is_some() && undated > 0 {
+        output::write_data(
+            warnings,
+            format,
+            &json!({
+                "kind": "warning",
+                "message": format!("--since leaves out events with no time: {undated}"),
+            }),
+        )?;
+    }
+    Ok(())
 }
 
 fn event_rows(events: &[Event]) -> anyhow::Result<Value> {

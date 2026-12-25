@@ -169,6 +169,12 @@ fn credential_profile_is_not_a_port_setting() {
     assert_eq!(e["kind"], "config", "{args:?}: {e}");
 }
 #[test]
+fn mirror_direction_without_enabled_is_refused_before_credentials() {
+    let e = error(cli(&["port", "mirror", "Switch", "--direction", "rx"]));
+    assert_eq!(e["kind"], "usage", "{e}");
+    assert!(e["message"].as_str().unwrap().contains("--enabled"));
+}
+#[test]
 fn port_help_exposes_feature_commands() {
     let output = cli(&["port", "--help"]);
     assert!(output.status.success());

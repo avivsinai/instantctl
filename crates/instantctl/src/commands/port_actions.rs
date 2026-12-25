@@ -94,8 +94,9 @@ pub struct MirrorArgs {
     pub sources: Vec<u64>,
     #[arg(long, conflicts_with = "sources")]
     pub network: Option<String>,
-    #[arg(long, value_enum, default_value = "both")]
-    pub direction: Direction,
+    /// Traffic to mirror (default: both).
+    #[arg(long, value_enum)]
+    pub direction: Option<Direction>,
     #[arg(long)]
     pub force: bool,
     #[command(flatten)]
@@ -189,7 +190,7 @@ pub async fn run_mirror(
         destination: args.destination,
         sources: args.sources,
         network: args.network,
-        direction: match args.direction {
+        direction: match args.direction.unwrap_or(Direction::Both) {
             Direction::Both => "both",
             Direction::Tx => "tx",
             Direction::Rx => "rx",
