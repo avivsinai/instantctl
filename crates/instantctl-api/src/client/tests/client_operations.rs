@@ -422,6 +422,61 @@ async fn watchlist_action_is_read_back_from_the_summary() {
     );
 }
 
+#[tokio::test]
+async fn client_action_is_not_sent_when_the_client_already_has_the_state() {
+    let row = client_summary(json!({
+        "isWatchlisted":true,"isWatchable":true,"canReserveIpAddress":true,
+        "classification":[{"id":"tag-1","str":"Office"}]
+    }));
+    let scope = json!({
+        "networkId":"network-1","isDhcpServer":true,
+        "dhcpScope":{"ipReservations":[{"macAddress":MAC,"ipAddress":"192.0.2.20"}]}
+    });
+    let mut results = Vec::new();
+    for change in [
+        Change::Watchlist(true),
+        Change::ReserveIp {
+            network: "network-1".into(),
+            ip: Ipv4Addr::new(192, 0, 2, 20),
+        },
+        Change::Tags {
+            mode: TagMode::Add,
+            tags: vec!["Office".into()],
+        },
+    ] {
+        let server = MockServer::start(vec![Reply::json(
+            200,
+            summaries_with_scopes(vec![row.clone()], vec![scope.clone()]),
+        )]);
+        let client = make_client(&server, Duration::from_secs(1));
+        let (backend, plan) = ClientMutation::plan(&client, SITE, NAME, change)
+            .await
+            .unwrap();
+        let report = apply_once(&backend, &plan, Duration::from_secs(1))
+            .await
+            .unwrap();
+        let only_reads = server.finish().iter().all(|r| r.method == "GET");
+        results.push((report.outcome, only_reads));
+    }
+    assert_eq!(results, [(Outcome::Unchanged, true); 3]);
+}
+
+#[tokio::test]
+async fn malformed_client_id_is_not_reported_as_an_attempted_request() {
+    let mut row = client_summary(json!({"isWatchlisted":false,"isWatchable":true}));
+    row["id"] = json!("client/1");
+    let server = MockServer::start(vec![Reply::json(200, summaries(vec![row]))]);
+    let client = make_client(&server, Duration::from_secs(1));
+    let (backend, plan) = ClientMutation::plan(&client, SITE, NAME, Change::Watchlist(true))
+        .await
+        .unwrap();
+    let report = apply_once(&backend, &plan, Duration::from_millis(300))
+        .await
+        .unwrap();
+    assert_eq!(report.request_error.unwrap().kind, ErrorKind::Config);
+    assert!(!report.request_attempted, "nothing was sent to the portal");
+}
+
 #[tokio::test(start_paused = true)]
 async fn removing_watchlist_membership_requires_explicit_false_readback() {
     let _clock = keep_clock_paused().await;

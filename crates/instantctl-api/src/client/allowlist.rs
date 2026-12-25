@@ -408,6 +408,10 @@ fn prepare<'a, T: TokenSource>(
 impl<T: TokenSource> Mutation for AllowListMutation<'_, T> {
     type State = State;
 
+    fn can_skip_matching_state(&self) -> bool {
+        true
+    }
+
     async fn read(&self) -> Result<Self::State, Error> {
         let snapshot = parse_snapshot(&self.path.state(self.client).await?)?;
         reject_forbidden(snapshot.status)?;

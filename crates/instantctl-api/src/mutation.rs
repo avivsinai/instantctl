@@ -28,6 +28,12 @@ pub trait Mutation: Sync {
     fn is_short_lived(&self) -> bool {
         false
     }
+
+    /// True for an action whose state shows everything that it changes. When the
+    /// plan changes nothing and a fresh read agrees, the action is not sent.
+    fn can_skip_matching_state(&self) -> bool {
+        false
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -91,7 +97,8 @@ tokio::task_local! {
     static WRITE_TRACE: Arc<WriteTrace>;
 }
 
-/// Record a request of the current write; `change` marks one that is not a GET.
+/// Record that the current write used the portal client; `change` marks that it
+/// sent a request that is not a GET.
 pub(crate) fn note_portal_request(change: bool) {
     let _ = WRITE_TRACE.try_with(|trace| {
         trace.portal_used.store(true, Ordering::Relaxed);
@@ -134,7 +141,15 @@ pub async fn apply_once<M: Mutation>(
     let (request_error, request_attempted) = send_once(
         deadline,
         Error::new(ErrorKind::General, "mutation request timed out"),
-        mutation.write(&plan.desired),
+        async {
+            if mutation.can_skip_matching_state()
+                && plan.current == plan.desired
+                && mutation.read().await? == plan.desired
+            {
+                return Ok(());
+            }
+            mutation.write(&plan.desired).await
+        },
     )
     .await;
     let rejected = request_error.as_ref().is_some_and(|error| {

@@ -264,6 +264,9 @@ impl<'a, T: TokenSource> SharedServiceMutation<'a, T> {
 }
 impl<T: TokenSource> Mutation for SharedServiceMutation<'_, T> {
     type State = State;
+    fn can_skip_matching_state(&self) -> bool {
+        true
+    }
     async fn read(&self) -> Result<State, Error> {
         let networks = list(self.client, &self.site).await?;
         let network = select(&networks, &self.id)?;

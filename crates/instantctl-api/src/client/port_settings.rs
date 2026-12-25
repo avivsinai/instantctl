@@ -391,14 +391,8 @@ impl<'a, T: TokenSource> PortProfileMutation<'a, T> {
             item
         };
         reject_duplicate_name(&profiles, selected.id(), values.get("name"))?;
-        guard_profile(
-            client,
-            site,
-            selected.id(),
-            &profile["portAssignmentByDeviceId"],
-            force,
-        )
-        .await?;
+        let inventory = client.get(&inventory_path(site)?).await?;
+        let protected = client.protected_ports().to_vec();
         let id = selected.id().to_owned();
         let fields: Vec<String> = values.keys().cloned().collect();
         let observed_id = id.clone();
@@ -414,11 +408,13 @@ impl<'a, T: TokenSource> PortProfileMutation<'a, T> {
         let resource = ProfileResource {
             client,
             collection: collection.clone(),
-            id,
+            id: id.clone(),
         };
         let patch_values = values.clone();
         let (backend, plan) =
             FullObjectPut::prepare(resource, profile.clone(), observe, move |body| {
+                let assignments = &body["portAssignmentByDeviceId"];
+                crate::ports::guard_profile(&inventory, &id, assignments, &protected, force)?;
                 apply_profile_patch(body, &patch_values)
             })?;
         let target = target_profile(&PortProfile(profile));

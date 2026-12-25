@@ -110,6 +110,22 @@ fn epoch_seconds_filter_and_order_are_correct_and_unknown_times_are_not_invented
 }
 
 #[test]
+fn list_since_says_how_many_events_without_a_time_are_left_out() {
+    let events = [event("timed", Some(1002.0)), event("unknown", None)];
+    let since = Some(Timestamp::from_second(1001).unwrap());
+    let (mut out, mut warnings) = (Vec::new(), Vec::new());
+    write_list(&events, since, Format::Json, &mut out, &mut warnings).unwrap();
+    let rows: Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(rows.as_array().unwrap().len(), 1);
+    let warning: Value = serde_json::from_slice(&warnings).unwrap_or_default();
+    assert_eq!(warning["kind"], "warning");
+    assert_eq!(
+        warning["message"],
+        "--since leaves out events with no time: 1"
+    );
+}
+
+#[test]
 fn cursor_tails_first_poll_and_dedupes_repeats_backfills_and_same_second_arrivals() {
     let mut cursor = Cursor::default();
     let first = vec![

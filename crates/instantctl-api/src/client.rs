@@ -83,6 +83,8 @@ impl<T: TokenSource> Client<T> {
     }
 
     fn url(&self, path: &str) -> Result<Url, Error> {
+        // Before the checks, so that a refused route does not count as a request.
+        crate::mutation::note_portal_request(false);
         validate_path(path)?;
         let url = Url::parse(&format!(
             "{}{path}",
@@ -275,7 +277,6 @@ async fn send_request<T: TokenSource>(
     url: Url,
     body: Option<&[u8]>,
 ) -> Result<reqwest::Response, Error> {
-    crate::mutation::note_portal_request(false);
     let attempts = if method == Method::GET {
         MAX_ATTEMPTS
     } else {

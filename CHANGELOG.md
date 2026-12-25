@@ -31,9 +31,9 @@ Changes to this project are recorded here.
 - `--profile` no longer selects both a saved login and a port profile in
   `port set`, so `--profile work port set ...` changes only the port settings
   that you name.
-- `port mirror` with `--destination`, `--sources`, or `--network` but without
-  `--enabled` is a usage error. It no longer turns mirroring off and reports
-  success.
+- `port mirror` with `--destination`, `--sources`, `--network`, or `--direction`
+  but without `--enabled` is a usage error. It no longer turns mirroring off and
+  reports success.
 - `client power-cycle` now refuses uplink, LAG, and saved protected ports, as
   `port power-cycle` does. It checks the port again just before the request.
   It also refuses a client that is powered by a device that is not a switch.
@@ -46,7 +46,18 @@ Changes to this project are recorded here.
   terminal. JSON and YAML output do not change.
 - `event list --follow` warns once on stderr when new events arrive that it does
   not show, because they have no time or are older than the newest event. With
-  `--since`, events with no time stay hidden without a warning.
+  `--follow --since`, events with no time stay hidden without a warning.
+- `event list --since` without `--follow` now says on stderr how many events it
+  leaves out because they have no time.
+- Allow list, watchlist, client tag, client IP reservation, shared service, user
+  role, and maintenance mode commands send no change when the portal already has
+  the requested state. They report `unchanged`, as the settings updates do.
+- `port profile set` checks the port guards again on the fresh copy of the
+  profile, so it refuses if the profile was assigned to an uplink, LAG, or
+  protected port while the plan waited for confirmation.
+- A write that stops because the portal gave an ID that cannot be used in a route
+  reports `request_attempted: false` at once. It said `true` and read the state
+  back until the timeout.
 
 ## [0.1.8] - 2026-12-16
 

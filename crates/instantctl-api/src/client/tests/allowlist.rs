@@ -151,6 +151,28 @@ async fn wireless_add_and_remove_use_selected_allow_list_and_verify_only_request
 }
 
 #[tokio::test]
+async fn allow_list_action_is_not_sent_when_the_client_is_already_allowed() {
+    let server = MockServer::start(vec![
+        networks_summary(),
+        reply_json(allow_list(WIRELESS_LIST, &[MAC], "allowed", Some(4))),
+    ]);
+    let api = make_client(&server, Duration::from_secs(1));
+    let prepared = plan_wireless(&api, SITE, "Guest", true, &[MAC.into()])
+        .await
+        .unwrap();
+    let report = apply_once(&prepared.backend, &prepared.plan, Duration::from_secs(1))
+        .await
+        .unwrap();
+    assert_eq!(report.outcome, Outcome::Unchanged);
+    assert!(
+        server
+            .finish()
+            .iter()
+            .all(|request| request.method == "GET")
+    );
+}
+
+#[tokio::test]
 async fn wired_port_and_trunk_add_remove_use_asymmetric_action_ids_and_scoped_queries() {
     for (scope, add, before, desired, route_id) in [
         (

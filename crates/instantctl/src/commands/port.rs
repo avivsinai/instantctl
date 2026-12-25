@@ -67,7 +67,15 @@ impl Args {
             Command::PowerCycle(args) => args.options.preflight(context.token_source),
             Command::CableTest(args) => args.options.preflight(context.token_source),
             Command::ConnectivityTest(args) => args.options.preflight(context.token_source),
-            Command::Mirror(args) => args.options.preflight(context.token_source),
+            Command::Mirror(args) => {
+                if args.direction.is_some() && !args.enabled {
+                    return Err(Error::new(
+                        ErrorKind::Usage,
+                        "a mirror direction requires --enabled",
+                    ));
+                }
+                args.options.preflight(context.token_source)
+            }
             Command::Profile(args) => args.preflight(context),
             Command::PoeSchedule(args) => args.preflight(context),
             Command::Eee(args) => args.preflight(context),

@@ -537,7 +537,9 @@ pub async fn plan_port_set<'a, T: TokenSource>(
     let mut fields = patch.fields()?;
     let unique: HashSet<_> = faceplates.iter().collect();
     if faceplates.is_empty() || unique.len() != faceplates.len() {
-        return Err(usage("port set requires one or more different ports"));
+        return Err(usage(
+            "port set needs at least one port, and each port only once",
+        ));
     }
     let (resource, device, _) = DeviceResource::resolve(client, site, selector).await?;
     let protected = client.protected_ports().to_vec();
