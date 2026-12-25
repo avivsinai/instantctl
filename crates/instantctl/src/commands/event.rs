@@ -46,7 +46,8 @@ pub struct ListArgs {
     /// Include events at or after this RFC3339 time or duration ago (e.g. 2h, 1d).
     #[arg(long, allow_hyphen_values = true, value_parser = since_argument)]
     pub since: Option<Timestamp>,
-    /// Poll until Ctrl+C. JSON output is one object per line.
+    /// Poll until Ctrl+C. JSON output is one object per line. A warning on
+    /// stderr tells you once when new events arrive late and are not shown.
     #[arg(long)]
     pub follow: bool,
     /// Poll interval in seconds (10–86400).
@@ -233,6 +234,7 @@ struct Cursor {
     seen: HashSet<String>,
     newest: Option<Timestamp>,
     initialized: bool,
+    skipped: bool,
 }
 
 impl Cursor {
@@ -246,8 +248,12 @@ impl Cursor {
             let newer = !self.initialized
                 || time.is_some_and(|time| self.newest.is_none_or(|last| time >= last));
             newest = newest.max(time);
-            if self.seen.insert(event.id.clone()) && newer {
-                fresh.push(event);
+            if self.seen.insert(event.id.clone()) {
+                if newer {
+                    fresh.push(event);
+                } else {
+                    self.skipped = true;
+                }
             }
         }
         self.newest = newest;
@@ -281,9 +287,23 @@ where
             result = fetch() => result,
         };
         match result {
-            Ok(events) => write_follow(out, format, &cursor.take(&events, &options)?)?,
+            Ok(events) => {
+                let warned = cursor.skipped;
+                write_follow(out, format, &cursor.take(&events, &options)?)?;
+                if cursor.skipped && !warned {
+                    writeln!(
+                        warnings,
+                        "warning: new events with no time, or older than the newest event, are not shown; use event list to see them"
+                    )?;
+                    warnings.flush()?;
+                }
+            }
             Err(error) if matches!(error.kind, ErrorKind::General | ErrorKind::RetryLater) => {
-                writeln!(warnings, "warning: {}; following will retry", error.message)?;
+                writeln!(
+                    warnings,
+                    "warning: {}; following will retry",
+                    output::terminal_safe(&error.message)
+                )?;
                 warnings.flush()?;
             }
             Err(error) => return Err(error.into()),

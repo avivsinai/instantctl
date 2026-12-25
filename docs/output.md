@@ -4,6 +4,10 @@
 the default format is a table. When stdout is piped, the default is JSON. Set
 `--format json`, `--format yaml`, or `--format table` to choose a format.
 
+Tables and messages show control characters and bidirectional overrides as
+escapes, for example `\u{1b}`, so a name from the network cannot control the
+terminal. JSON and YAML keep the text that the portal sent.
+
 JSON errors contain a `kind` and a human-readable `message`. Successful
 mutation output includes the outcome, the observed state, and whether a request
 was attempted. A successful request with matching fresh readback is reported

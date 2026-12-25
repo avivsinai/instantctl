@@ -191,7 +191,7 @@ async fn transient_failure_warns_once_recovers_and_auth_failure_stops() {
                 calls.set(call + 1);
                 async move {
                     match call {
-                        0 => Err(Error::new(transient, "temporary")),
+                        0 => Err(Error::new(transient, "temporary\u{1b}[2J")),
                         1 => Ok(vec![event("new", Some(1.0))]),
                         _ => Err(Error::new(ErrorKind::Auth, "expired")),
                     }
@@ -210,9 +210,51 @@ async fn transient_failure_warns_once_recovers_and_auth_failure_stops() {
             ErrorKind::Auth
         );
         assert_eq!(calls.get(), 3);
-        assert_eq!(String::from_utf8(warnings).unwrap().lines().count(), 1);
+        let warnings = String::from_utf8(warnings).unwrap();
+        assert_eq!(warnings.lines().count(), 1);
+        assert!(!warnings.contains('\u{1b}'), "{warnings:?}");
         assert_eq!(serde_json::from_slice::<Value>(&out).unwrap()["id"], "new");
     }
+}
+
+#[tokio::test]
+async fn follow_warns_once_when_the_watermark_hides_new_events() {
+    let calls = Cell::new(0);
+    let mut out = Vec::new();
+    let mut warnings = Vec::new();
+    follow(
+        || {
+            let call = calls.get();
+            calls.set(call + 1);
+            async move {
+                match call {
+                    0 => Ok(vec![event("first", Some(5.0)), event("tailed", Some(1.0))]),
+                    1 => Ok(vec![event("first", Some(5.0)), event("tailed", Some(1.0))]),
+                    2 => Ok(vec![event("late", Some(3.0))]),
+                    3 => Ok(vec![event("later", Some(4.0)), event("timeless", None)]),
+                    _ => Err(Error::new(ErrorKind::Auth, "expired")),
+                }
+            }
+        },
+        pending(),
+        options(1),
+        Format::Json,
+        &mut out,
+        &mut warnings,
+    )
+    .await
+    .unwrap_err();
+    let warnings = String::from_utf8(warnings).unwrap();
+    assert_eq!(
+        warnings.lines().count(),
+        1,
+        "hidden events need exactly one warning: {warnings:?}"
+    );
+    assert!(warnings.contains("event list"));
+    assert_eq!(
+        serde_json::from_slice::<Value>(&out).unwrap()["id"],
+        "first"
+    );
 }
 
 #[derive(Default)]
