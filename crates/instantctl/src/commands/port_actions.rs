@@ -4,7 +4,7 @@ use crate::{
 };
 use clap::{Args as ClapArgs, ValueEnum};
 use instantctl_api::{
-    Error, ErrorKind,
+    Error,
     ports::{self, MirrorPatch, PortConnection, PortPatch},
 };
 use serde_json::{Value, json};
@@ -12,8 +12,9 @@ use serde_json::{Value, json};
 #[derive(Debug, ClapArgs)]
 pub struct SetArgs {
     pub device: String,
-    #[arg(value_parser=clap::value_parser!(u64).range(1..))]
-    pub port: u64,
+    /// One port, or several ports of this switch separated by commas (e.g. 1,2,5).
+    #[arg(value_name="PORTS",required=true,action=clap::ArgAction::Set,num_args=1,value_delimiter=',',value_parser=clap::value_parser!(u64).range(1..))]
+    pub ports: Vec<u64>,
     #[arg(long)]
     pub name: Option<String>,
     #[arg(long)]
@@ -107,12 +108,7 @@ pub enum Direction {
     Rx,
 }
 fn site(context: &CommandContext) -> Result<&str, Error> {
-    context.site.as_deref().ok_or_else(|| {
-        Error::new(
-            ErrorKind::Config,
-            "port operations require --site <site-id>",
-        )
-    })
+    super::site::read::required_site(context, "port operations require")
 }
 
 pub async fn run_set(args: SetArgs, context: &CommandContext) -> anyhow::Result<CommandResult> {
@@ -152,7 +148,7 @@ pub async fn run_set(args: SetArgs, context: &CommandContext) -> anyhow::Result<
         &api,
         site(context)?,
         &args.device,
-        args.port,
+        args.ports,
         patch,
         args.force,
     )

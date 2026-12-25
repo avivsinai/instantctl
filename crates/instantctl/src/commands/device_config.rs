@@ -1,10 +1,7 @@
 use std::net::Ipv4Addr;
 
 use clap::{Args as ClapArgs, ValueEnum};
-use instantctl_api::{
-    Error, ErrorKind,
-    device::{ConfigChange, LedMode, StaticManagementIp, plan_update},
-};
+use instantctl_api::device::{ConfigChange, LedMode, StaticManagementIp, plan_update};
 
 use crate::{
     context::{CommandContext, CommandResult},
@@ -64,10 +61,7 @@ pub async fn run_rename(
     args: RenameArgs,
     context: &CommandContext,
 ) -> anyhow::Result<CommandResult> {
-    let site = context
-        .site
-        .as_deref()
-        .ok_or_else(|| Error::new(ErrorKind::Config, "device rename requires --site <site-id>"))?;
+    let site = super::site::read::required_site(context, "device rename requires")?;
     let client = context.client()?;
     let prepared = plan_update(&client, site, &args.device, ConfigChange::Name(args.name)).await?;
     let operation = "device.rename";
@@ -80,10 +74,7 @@ pub async fn run_rename(
 }
 
 pub async fn run_led(args: LedArgs, context: &CommandContext) -> anyhow::Result<CommandResult> {
-    let site = context
-        .site
-        .as_deref()
-        .ok_or_else(|| Error::new(ErrorKind::Config, "device LED requires --site <site-id>"))?;
+    let site = super::site::read::required_site(context, "device LED requires")?;
     let client = context.client()?;
     let mode = match args.state {
         LedState::On => LedMode::On,
@@ -102,12 +93,7 @@ pub async fn run_management_ip(
     args: ManagementIpArgs,
     context: &CommandContext,
 ) -> anyhow::Result<CommandResult> {
-    let site = context.site.as_deref().ok_or_else(|| {
-        Error::new(
-            ErrorKind::Config,
-            "device management IP requires --site <site-id>",
-        )
-    })?;
+    let site = super::site::read::required_site(context, "device management IP requires")?;
     let client = context.client()?;
     let change = ConfigChange::ManagementIp(StaticManagementIp {
         address: args.address,

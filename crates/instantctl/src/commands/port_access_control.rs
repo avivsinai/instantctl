@@ -1,4 +1,4 @@
-use super::access_common::{self, ServersArgs, usage};
+use super::access_common::{ServersArgs, usage};
 use crate::{
     context::{CommandContext, CommandResult},
     mutation::{self, Options},
@@ -53,9 +53,7 @@ pub async fn run(args: Args, context: &CommandContext) -> anyhow::Result<Command
             Some((patch, options))
         }
     };
-    let context = access_common::context(context).await?;
-    let api = super::site::read::client(&context)?;
-    let site = super::site::read::site_id(&api, &context).await?;
+    let (api, site, context) = super::site::read::selected(context).await?;
     if let Some((patch, options)) = prepared {
         let (backend, plan) = port_access_control::update(&api, &site, patch).await?;
         mutation::execute(

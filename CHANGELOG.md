@@ -11,6 +11,14 @@ Changes to this project are recorded here.
   profile.
 - A full-object update (PUT) that changes nothing sends no write. It reports the new outcome
   `unchanged` with `request_attempted: false` and exits 0.
+- `port set` takes several ports of one switch, for example `port set Switch
+  1,2,5 --enabled false`. Every port must pass every guard before the one write
+  that changes them all. The plan and the observed state then have one entry for
+  each port, and the target has `ports` and `api_port_numbers`. The result for one
+  port does not change.
+- The pause between readbacks grows from 0.4 to 5 seconds, so a long wait, for
+  example for `device reboot`, sends far fewer requests to the portal. A power
+  cycle is still read every 0.4 seconds.
 
 ### Fixed
 - A write that the portal rejects reports the error after one readback. A write
@@ -33,6 +41,12 @@ Changes to this project are recorded here.
   static token is used, because the saved protected ports are not applied then.
 - A network failure before the token request no longer marks the saved login as
   spent, so the next command can refresh it without a new `auth login`.
+- Tables and messages escape control characters and bidirectional overrides, so
+  the name of a device or client on the network can no longer control the
+  terminal. JSON and YAML output do not change.
+- `event list --follow` warns once on stderr when new events arrive that it does
+  not show, because they have no time or are older than the newest event. With
+  `--since`, events with no time stay hidden without a warning.
 
 ## [0.1.8] - 2026-12-16
 

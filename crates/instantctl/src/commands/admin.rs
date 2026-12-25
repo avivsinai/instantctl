@@ -1,6 +1,5 @@
 use std::path::PathBuf;
 
-use super::access_common;
 use crate::{
     context::{CommandContext, CommandResult},
     exit::ExitStatus,
@@ -119,9 +118,7 @@ impl Args {
 
 pub async fn run(args: Args, context: &CommandContext) -> anyhow::Result<CommandResult> {
     args.preflight(context.token_source)?;
-    let context = access_common::context(context).await?;
-    let api = super::site::read::client(&context)?;
-    let site = super::site::read::site_id(&api, &context).await?;
+    let (api, site, context) = super::site::read::selected(context).await?;
 
     match args.command {
         Command::List => {

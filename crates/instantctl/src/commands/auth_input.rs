@@ -3,6 +3,8 @@ use std::io::{self, IsTerminal, Read, Write};
 use clap::Args as ClapArgs;
 use instantctl_api::{Error, ErrorKind, client::reads::Site, secret::SecretString};
 
+use crate::output::terminal_safe;
+
 const MAX_LINE_BYTES: usize = 16_384;
 
 #[derive(Debug, ClapArgs)]
@@ -183,13 +185,6 @@ fn write_prompt(prompt: &str) -> Result<(), Error> {
         .write_all(prompt.as_bytes())
         .and_then(|()| stderr.flush())
         .map_err(|_| Error::new(ErrorKind::General, "could not write input prompt"))
-}
-
-fn terminal_safe(value: &str) -> String {
-    value
-        .chars()
-        .filter(|character| !character.is_control())
-        .collect()
 }
 
 fn config(message: &'static str) -> Error {

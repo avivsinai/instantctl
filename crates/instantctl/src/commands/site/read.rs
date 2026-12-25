@@ -49,6 +49,34 @@ pub(crate) async fn site_id(api: &PortalClient, context: &CommandContext) -> Res
     }
     selected_site(context, &api.sites().await?)
 }
+/// The client, the site and the context of a command that can use a default:
+/// `--site`, then the saved default of the profile, then the only site. More
+/// than one site without a choice is refused.
+pub(crate) async fn selected(
+    context: &CommandContext,
+) -> Result<(PortalClient, String, CommandContext), Error> {
+    check_site(context)?;
+    let unresolved = context.site.is_none() && context.prepared_token.is_none();
+    let context = if unresolved && context.token_source.uses_profile() {
+        context.resolve_profile_default().await?
+    } else {
+        context.clone()
+    };
+    let api = client(&context)?;
+    let site = site_id(&api, &context).await?;
+    Ok((api, site, context))
+}
+/// The site of a command that refuses to use the only site: `--site`, then the
+/// saved default of the profile, which `commands::run` has already applied.
+pub(crate) fn required_site<'a>(
+    context: &'a CommandContext,
+    operation: &str,
+) -> Result<&'a str, Error> {
+    context
+        .site
+        .as_deref()
+        .ok_or_else(|| config(&format!("{operation} --site <site-id>")))
+}
 pub(crate) async fn inventory(
     api: &PortalClient,
     context: &CommandContext,

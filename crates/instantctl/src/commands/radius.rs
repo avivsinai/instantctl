@@ -1,4 +1,4 @@
-use super::access_common::{self, ServersArgs, usage};
+use super::access_common::{ServersArgs, usage};
 use crate::{
     context::{CommandContext, CommandResult},
     mutation::{self, Options},
@@ -98,9 +98,7 @@ enum Action {
 pub async fn run(args: Args, context: &CommandContext) -> anyhow::Result<CommandResult> {
     match args.command {
         Command::List | Command::Show { .. } => {
-            let context = access_common::context(context).await?;
-            let api = super::site::read::client(&context)?;
-            let site = super::site::read::site_id(&api, &context).await?;
+            let (api, site, context) = super::site::read::selected(context).await?;
             let rows = radius::list(&api, &site).await?;
             Ok(CommandResult::success(match args.command {
                 Command::Show { id } => radius::show(&rows, &id)?,
@@ -166,9 +164,7 @@ pub async fn run(args: Args, context: &CommandContext) -> anyhow::Result<Command
                     patch.validate()?;
                 }
             }
-            let context = access_common::context(context).await?;
-            let api = super::site::read::client(&context)?;
-            let site = super::site::read::site_id(&api, &context).await?;
+            let (api, site, context) = super::site::read::selected(context).await?;
             let (backend, plan) = match action {
                 Action::Create => radius::create(&api, &site, patch).await?,
                 Action::Update(id) => radius::update(&api, &site, &id, patch).await?,

@@ -107,9 +107,8 @@ impl Settings {
 pub async fn run(args: Args, context: &CommandContext) -> anyhow::Result<CommandResult> {
     let (selector, change) = match args.command {
         Command::List { ap } => {
-            let context = context.resolve_profile_default().await?;
-            let api = super::site::read::client(&context)?;
-            let inventory = super::site::read::inventory(&api, &context).await?;
+            let api = super::site::read::client(context)?;
+            let inventory = super::site::read::inventory(&api, context).await?;
             return render(
                 Args {
                     command: Command::List { ap },
@@ -147,9 +146,7 @@ pub async fn run(args: Args, context: &CommandContext) -> anyhow::Result<Command
         patch.validate(selector.is_some())?;
         options.preflight(context.token_source)?;
     }
-    let context = context.resolve_profile_default().await?;
-    let api = super::site::read::client(&context)?;
-    let site = super::site::read::site_id(&api, &context).await?;
+    let (api, site, context) = super::site::read::selected(context).await?;
     match (selector, change) {
         (None, None) => Ok(CommandResult::success(radio::site_plan(&api, &site).await?)),
         (Some(ap), None) => Ok(CommandResult::success(

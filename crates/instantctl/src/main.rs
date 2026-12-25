@@ -343,7 +343,9 @@ fn write_error(format: Format, error: &impl Serialize, message: &str) {
     // Error reporting must not introduce a second failure or panic.
     let _ = match format {
         Format::Json | Format::Yaml => output::write_data(&mut stderr, format, error),
-        Format::Table => writeln!(stderr, "error: {message}").map_err(Into::into),
+        Format::Table => {
+            writeln!(stderr, "error: {}", output::terminal_safe(message)).map_err(Into::into)
+        }
     };
 }
 

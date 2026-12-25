@@ -68,9 +68,7 @@ pub async fn run_wireless(
 ) -> anyhow::Result<CommandResult> {
     preflight_wireless(&args, context.token_source)?;
     let change = change(&args.add, &args.remove, args.options)?;
-    let context = with_profile_site(context).await?;
-    let api = super::site::read::client(&context)?;
-    let site = super::site::read::site_id(&api, &context).await?;
+    let (api, site, context) = super::site::read::selected(context).await?;
     let Some((add, addresses)) = change else {
         return Ok(CommandResult::success(
             allowlist::read_wireless(&api, &site, &args.network).await?,
@@ -100,9 +98,7 @@ pub async fn run_wired(args: WiredArgs, context: &CommandContext) -> anyhow::Res
     preflight_wired(&args, context.token_source)?;
     let scope = wired_scope(&args)?;
     let change = change(&args.add, &args.remove, args.options)?;
-    let context = with_profile_site(context).await?;
-    let api = super::site::read::client(&context)?;
-    let site = super::site::read::site_id(&api, &context).await?;
+    let (api, site, context) = super::site::read::selected(context).await?;
     let Some((add, addresses)) = change else {
         return Ok(CommandResult::success(
             allowlist::read_wired(&api, &site, &args.device, scope).await?,
@@ -159,15 +155,6 @@ fn wired_scope(args: &WiredArgs) -> Result<PortScope, Error> {
             Err(usage("port and trunk numbers must be greater than zero"))
         }
         _ => Err(usage("select exactly one of --port or --trunk")),
-    }
-}
-
-async fn with_profile_site(context: &CommandContext) -> Result<CommandContext, Error> {
-    super::site::read::check_site(context)?;
-    if context.site.is_none() && context.token_source.uses_profile() {
-        context.resolve_profile_default().await
-    } else {
-        Ok(context.clone())
     }
 }
 

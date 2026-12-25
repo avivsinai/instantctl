@@ -33,8 +33,7 @@ impl Args {
 
 pub async fn run(args: Args, context: &CommandContext) -> anyhow::Result<CommandResult> {
     args.preflight(context)?;
-    let api = super::site::read::client(context)?;
-    let site = super::site::read::site_id(&api, context).await?;
+    let (api, site, context) = super::site::read::selected(context).await?;
     let Some(enabled) = args.enabled else {
         let routing = network_routing::read(&api, &site, &args.selector).await?;
         return Ok(CommandResult::success(routing));
@@ -47,7 +46,7 @@ pub async fn run(args: Args, context: &CommandContext) -> anyhow::Result<Command
         "network.routing",
         prepared.target,
         args.options,
-        context,
+        &context,
     )
     .await
 }

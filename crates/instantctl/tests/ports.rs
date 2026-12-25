@@ -48,6 +48,7 @@ fn error(output: Output) -> Value {
 fn all_port_verbs_parse_and_stop_at_empty_credentials() {
     for args in [
         vec!["port", "set", "Switch", "1", "--enabled", "false"],
+        vec!["port", "set", "Switch", "1,2", "--enabled", "false"],
         vec!["port", "power-cycle", "Switch", "1", "--apply", "--yes"],
         vec!["port", "find", "Garage Pi"],
         vec!["port", "cable-test", "Switch", "1", "--apply", "--yes"],
@@ -148,6 +149,8 @@ fn cycle_has_no_force_override_and_invalid_ports_are_usage() {
         vec!["port", "power-cycle", "Switch", "14", "--force"],
         vec!["port", "power-cycle", "Switch", "0"],
         vec!["port", "set", "Switch", "1"],
+        vec!["port", "set", "Switch", "1,0", "--enabled", "false"],
+        vec!["port", "set", "Switch", "1", "2", "--enabled", "false"],
         vec!["port", "set", "Switch", "1", "--poe-mode", "disabled"],
         vec!["lag", "create", "Switch", "0", "--ports", "1,2"],
     ] {

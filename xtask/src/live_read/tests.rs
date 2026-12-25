@@ -54,29 +54,10 @@ enum StubBehavior {
     Success,
     EmptyCollections,
     MissingDefaultSite,
-    Allowlist(AllowlistFixture),
     Fault {
         command: &'static str,
         response: &'static str,
     },
-}
-
-#[derive(Clone, Copy, Debug)]
-enum AllowlistFixture {
-    FirstAllowed,
-    FirstAllowedThenMalformedLater,
-    FirstForbiddenThenAllowed,
-    AllForbidden,
-    AllForbiddenCompleteCensus,
-    AllForbiddenUnknownCensus,
-    AllForbiddenMalformedCensus,
-    UnknownStatus,
-    MissingStatus,
-    MalformedStatus,
-    DetailsReadFailure,
-    ShowIdentityMismatch,
-    DetailsIdentityMismatch,
-    DuplicatePortMapping,
 }
 
 fn stub_binary(directory: &TestDirectory, behavior: StubBehavior) -> (PathBuf, PathBuf) {
@@ -128,95 +109,12 @@ fn stub_binary(directory: &TestDirectory, behavior: StubBehavior) -> (PathBuf, P
             ));
         }
     }
-    let fixture = match behavior {
-        StubBehavior::Allowlist(fixture) => fixture,
-        _ => AllowlistFixture::FirstAllowed,
-    };
-    let (first_status, second_status, detail_failure) = match fixture {
-        AllowlistFixture::FirstAllowed => (Some("allowed"), Some("allowed"), false),
-        AllowlistFixture::FirstAllowedThenMalformedLater => {
-            (Some("allowed"), Some("allowed"), false)
-        }
-        AllowlistFixture::FirstForbiddenThenAllowed => (Some("forbidden"), Some("allowed"), false),
-        AllowlistFixture::AllForbidden
-        | AllowlistFixture::AllForbiddenCompleteCensus
-        | AllowlistFixture::AllForbiddenUnknownCensus
-        | AllowlistFixture::AllForbiddenMalformedCensus => {
-            (Some("forbidden"), Some("forbidden"), false)
-        }
-        AllowlistFixture::UnknownStatus => (Some("unrecognized"), Some("allowed"), false),
-        AllowlistFixture::MissingStatus => (None, Some("allowed"), false),
-        AllowlistFixture::MalformedStatus => (None, Some("allowed"), false),
-        AllowlistFixture::DetailsReadFailure => (Some("allowed"), Some("allowed"), true),
-        AllowlistFixture::ShowIdentityMismatch => (Some("allowed"), Some("allowed"), false),
-        AllowlistFixture::DetailsIdentityMismatch => (Some("allowed"), Some("allowed"), false),
-        AllowlistFixture::DuplicatePortMapping => (Some("allowed"), Some("allowed"), false),
-    };
-    let first_details = match fixture {
-        AllowlistFixture::MalformedStatus => {
-            serde_json::json!({"id":"device-switch-a","kind":"switch","allowListByPortNumber":[]})
-        }
-        AllowlistFixture::MissingStatus => serde_json::json!({
-            "id":"device-switch-a","kind":"switch","allowListByPortNumber":{}
-        }),
-        AllowlistFixture::DetailsIdentityMismatch => {
-            device_details("wrong-device-id", 101, first_status)
-        }
-        _ => device_details("device-switch-a", 101, first_status),
-    }
-    .to_string();
-    let first_show = if matches!(fixture, AllowlistFixture::DuplicatePortMapping) {
-        serde_json::json!({
-            "id":"device-switch-a",
-            "mac":FIRST_SWITCH_MAC,
-            "ethernet_ports":[
-                {"faceplatePortNumber":1,"portNumber":101},
-                {"faceplatePortNumber":1,"portNumber":102},
-            ],
-            "trunk_ports":[],
-        })
-    } else {
-        device_show(
-            "device-switch-a",
-            if matches!(fixture, AllowlistFixture::ShowIdentityMismatch) {
-                "aa:bb:cc:dd:ee:99"
-            } else {
-                FIRST_SWITCH_MAC
-            },
-            1,
-            101,
-        )
-    }
-    .to_string();
-    let second_details = device_details("device-switch-b", 202, second_status).to_string();
-    let second_show = device_show("device-switch-b", SECOND_SWITCH_MAC, 2, 202).to_string();
-    let ap_show = device_show("device-ap", FIRST_MAC, 0, 0).to_string();
-    let ap_details = device_details("device-ap", 0, Some("forbidden")).to_string();
-    let port_list = if matches!(fixture, AllowlistFixture::FirstAllowedThenMalformedLater) {
-        r#"[{"Device":"First AP","Port":0},{"Device":"Switch A","Port":1},{"Device":null,"Port":"malformed"}]"#
-    } else {
-        r#"[{"Device":"First AP","Port":0},{"Device":"Switch A","Port":1},{"Device":"Switch B","Port":2}]"#
-    };
-    let port_list = match fixture {
-        AllowlistFixture::AllForbiddenCompleteCensus => {
-            format!(r#"{{"complete":true,"elements":{port_list}}}"#)
-        }
-        AllowlistFixture::AllForbiddenUnknownCensus => {
-            format!(r#"{{"elements":{port_list}}}"#)
-        }
-        AllowlistFixture::AllForbiddenMalformedCensus => {
-            format!(r#"{{"complete":"true","elements":{port_list}}}"#)
-        }
-        _ => port_list.to_owned(),
-    };
-    script.push_str(&format!(
-        "  *' device details {FIRST_MAC}'*) printf '%s\\n' '{ap_details}'; exit 0 ;;\n  *' device show {FIRST_MAC}'*) printf '%s\\n' '{ap_show}'; exit 0 ;;\n  *' device show {FIRST_SWITCH_MAC}'*) printf '%s\\n' '{first_show}'; exit 0 ;;\n  *' device show {SECOND_SWITCH_MAC}'*) printf '%s\\n' '{second_show}'; exit 0 ;;\n  *' device details {FIRST_SWITCH_MAC}'*) {} ;;\n  *' device details {SECOND_SWITCH_MAC}'*) printf '%s\\n' '{second_details}'; exit 0 ;;\n  *' port show {FIRST_SWITCH_MAC} 1'*) printf '%s\\n' '{{\"device\":{{\"id\":\"device-switch-a\"}},\"port\":{{\"port_number\":1,\"api_port_number\":101}}}}'; exit 0 ;;\n  *' port show {SECOND_SWITCH_MAC} 2'*) printf '%s\\n' '{{\"device\":{{\"id\":\"device-switch-b\"}},\"port\":{{\"port_number\":2,\"api_port_number\":202}}}}'; exit 0 ;;\n  *' port list'*) printf '%s\\n' '{port_list}'; exit 0 ;;\n  *' radio list'*) printf '%s\\n' '[{{\"device\":\"First AP\"}}]'; exit 0 ;;\n  *' admin list'*) printf '%s\\n' '{{\"accounts\":[{{\"email\":\"runner@example.test\"}}]}}'; exit 0 ;;\n",
-        if detail_failure {
-            "printf '%s\\n' 'detail read failed' >&2; exit 7".to_owned()
-        } else {
-            format!("printf '%s\\n' '{first_details}'; exit 0")
-        }
-    ));
+    script.push_str(
+        r#"  *' port list'*) printf '%s\n' '[{"Device":"First AP","Port":0},{"Device":"Switch A","Port":1},{"Device":"Switch B","Port":2}]'; exit 0 ;;
+  *' radio list'*) printf '%s\n' '[{"device":"First AP"}]'; exit 0 ;;
+  *' admin list'*) printf '%s\n' '{"accounts":[{"email":"runner@example.test"}]}'; exit 0 ;;
+"#,
+    );
     script.push_str(&format!(
         "  *' version'*) printf '%s\\n' '{{\"git_sha\":\"{version_sha}\"}}'; exit 0 ;;\n  *) printf '%s\\n' '{{\"complete\":true,\"elements\":[{{\"id\":\"opaque-subject\",\"mac\":\"aa:bb:cc:dd:ee:03\",\"device\":\"aa:bb:cc:dd:ee:03\",\"Device\":\"aa:bb:cc:dd:ee:03\",\"Port\":\"3\",\"username\":\"offline-user\"}}]}}' ;;\nesac\n",
     ));
@@ -228,34 +126,6 @@ fn stub_binary(directory: &TestDirectory, behavior: StubBehavior) -> (PathBuf, P
             .expect("make test stub executable");
     }
     (binary, calls)
-}
-
-fn device_details(id: &str, api_port: u64, status: Option<&str>) -> serde_json::Value {
-    let entries = status.map_or_else(serde_json::Map::new, |status| {
-        serde_json::Map::from_iter([(
-            api_port.to_string(),
-            serde_json::json!({"id":format!("allow-list-{id}"),"allowListState":status}),
-        )])
-    });
-    serde_json::json!({
-        "id":id,
-        "kind":"switch",
-        "allowListByPortNumber":entries,
-        "allowListByTrunkNumber":{},
-    })
-}
-
-fn device_show(id: &str, mac: &str, faceplate: u64, api_port: u64) -> serde_json::Value {
-    serde_json::json!({
-        "id":id,
-        "mac":mac,
-        "ethernet_ports":[{
-            "faceplatePortNumber":faceplate,
-            "portNumber":api_port,
-            "isLinkUp":true,
-        }],
-        "trunk_ports":[],
-    })
 }
 
 fn shell_literal(path: &Path) -> String {
@@ -446,41 +316,6 @@ fn executes_current_first_device_read_safely_and_records_selection() {
         "Switch A".into()
     ]));
 
-    let allowlist = report
-        .results
-        .iter()
-        .find(|result| result.command == "device allowlist")
-        .unwrap();
-    assert!(allowlist.executed);
-    assert_eq!(allowlist.selection.len(), 8);
-    assert_eq!(allowlist.eligibility, None);
-    assert!(allowlist.selection.iter().any(|selection| {
-        selection.source == "port list"
-            && selection.field == "Device"
-            && selection.row_index == 1
-            && selection.value == "Switch A"
-    }));
-    assert!(allowlist.selection.iter().any(|selection| {
-        selection.source == "device show"
-            && selection.field == "ethernet_ports.faceplatePortNumber"
-            && selection.value == 1
-    }));
-    assert!(allowlist.selection.iter().any(|selection| {
-        selection.source == "device show"
-            && selection.field == "ethernet_ports.portNumber"
-            && selection.value == 101
-    }));
-    assert!(allowlist.selection.iter().any(|selection| {
-        selection.source == "device details"
-            && selection.value == serde_json::json!({"101":"allowed"})
-    }));
-    assert!(allowlist.argv.ends_with(&[
-        "device".into(),
-        "allowlist".into(),
-        FIRST_SWITCH_MAC.into(),
-        "--port".into(),
-        "1".into(),
-    ]));
     assert_eq!(
         device_show.argv,
         vec![
@@ -553,260 +388,6 @@ fn executes_current_first_device_read_safely_and_records_selection() {
 }
 
 #[test]
-fn wired_allowlist_searches_each_switch_and_requires_known_fresh_eligibility() {
-    let directory = TestDirectory::new();
-    let (binary, marker) = stub_binary(
-        &directory,
-        StubBehavior::Allowlist(AllowlistFixture::FirstForbiddenThenAllowed),
-    );
-    let report = execute_plan(
-        &args(binary, directory.path().join("unused.json")),
-        plan(&Cli::command()).expect("current read catalog"),
-    )
-    .expect("wired allowlist eligibility is discovered from fresh device details");
-    assert!(!report.failed());
-
-    for (mac, faceplate, api_port, expected_status) in [
-        (FIRST_SWITCH_MAC, 1, 101, "forbidden"),
-        (SECOND_SWITCH_MAC, 2, 202, "allowed"),
-    ] {
-        let detail = report
-            .results
-            .iter()
-            .find(|result| {
-                result.command == "device details"
-                    && result.argv.last().is_some_and(|arg| arg == mac)
-            })
-            .expect("fresh details read is recorded for each distinct switch");
-        assert!(detail.executed);
-        assert_eq!(detail.exit_code, Some(0));
-        assert_eq!(detail.shape, Some("object"));
-        assert_eq!(detail.eligibility, Some(expected_status));
-        assert!(detail.sample.get("allow_list_port_entries").is_some());
-
-        let device_show = report
-            .results
-            .iter()
-            .find(|result| {
-                result.command == "device show" && result.argv.last().is_some_and(|arg| arg == mac)
-            })
-            .expect("candidate device show proves faceplate-to-API mapping");
-        assert!(device_show.executed);
-        assert_eq!(device_show.exit_code, Some(0));
-        assert_eq!(device_show.shape, Some("object"));
-        assert!(device_show.selection.iter().any(|selection| {
-            selection.source == "device show"
-                && selection.field == "ethernet_ports.faceplatePortNumber"
-                && selection.value == faceplate
-        }));
-        assert!(device_show.selection.iter().any(|selection| {
-            selection.source == "device show"
-                && selection.field == "ethernet_ports.portNumber"
-                && selection.value == api_port
-        }));
-        assert!(detail.selection.iter().any(|selection| {
-            selection.source == "device details"
-                && selection.field == "allowListByPortNumber.allowListState"
-                && selection.value == serde_json::json!({(api_port.to_string()):expected_status})
-        }));
-        let calls = calls(&marker);
-        for command in ["device show", "device details"] {
-            assert_eq!(
-                calls
-                    .iter()
-                    .filter(|line| line.contains(&format!(" {command} {mac}")))
-                    .count(),
-                1,
-                "one fresh {command} per distinct candidate device"
-            );
-        }
-    }
-
-    let allowlist = report
-        .results
-        .iter()
-        .find(|result| result.command == "device allowlist")
-        .expect("allowlist read uses the first eligible switch port");
-    assert!(allowlist.executed);
-    assert!(allowlist.argv.ends_with(&[
-        "device".into(),
-        "allowlist".into(),
-        SECOND_SWITCH_MAC.into(),
-        "--port".into(),
-        "2".into(),
-    ]));
-    assert!(allowlist.selection.iter().any(|selection| {
-        selection.source == "port list"
-            && selection.field == "Device"
-            && selection.row_index == 2
-            && selection.value == "Switch B"
-    }));
-    assert!(allowlist.selection.iter().any(|selection| {
-        selection.source == "device show"
-            && selection.field == "ethernet_ports.portNumber"
-            && selection.value == 202
-    }));
-    assert_eq!(
-        calls(&marker)
-            .iter()
-            .filter(|line| line.contains(&format!(" device details {FIRST_MAC}")))
-            .count(),
-        1,
-        "the AP detail read is not used as a switch allowlist candidate"
-    );
-
-    let directory = TestDirectory::new();
-    let (binary, marker) = stub_binary(
-        &directory,
-        StubBehavior::Allowlist(AllowlistFixture::FirstAllowedThenMalformedLater),
-    );
-    let report = execute_plan(
-        &args(binary, directory.path().join("unused.json")),
-        plan(&Cli::command()).unwrap(),
-    )
-    .unwrap();
-    assert!(
-        !report.failed(),
-        "a proven early eligible port ends discovery"
-    );
-    let allowlist = report
-        .results
-        .iter()
-        .find(|result| result.command == "device allowlist")
-        .unwrap();
-    assert!(allowlist.executed);
-    assert!(allowlist.argv.ends_with(&[
-        "device".into(),
-        "allowlist".into(),
-        FIRST_SWITCH_MAC.into(),
-        "--port".into(),
-        "1".into(),
-    ]));
-    assert!(
-        !calls(&marker)
-            .iter()
-            .any(|line| line.contains(&format!(" device details {SECOND_SWITCH_MAC}")))
-    );
-    assert!(
-        !calls(&marker)
-            .iter()
-            .any(|line| line.contains(&format!(" device show {SECOND_SWITCH_MAC}")))
-    );
-
-    for fixture in [
-        AllowlistFixture::AllForbidden,
-        AllowlistFixture::AllForbiddenCompleteCensus,
-    ] {
-        let directory = TestDirectory::new();
-        let (binary, marker) = stub_binary(&directory, StubBehavior::Allowlist(fixture));
-        let report = execute_plan(
-            &args(binary, directory.path().join("unused.json")),
-            plan(&Cli::command()).unwrap(),
-        )
-        .unwrap();
-        assert!(
-            !report.failed(),
-            "only explicit all-forbidden is no subject"
-        );
-        let result = report
-            .results
-            .iter()
-            .find(|result| result.command == "device allowlist")
-            .unwrap();
-        assert_eq!(result.classification, "no_live_subject");
-        assert_eq!(result.failure, None);
-        assert_eq!(
-            result.sample,
-            serde_json::json!({
-                "reason":"all_current_positive_ports_forbidden",
-                "positive_port_candidates_checked":2,
-            })
-        );
-        assert!(
-            !calls(&marker)
-                .iter()
-                .any(|line| line.contains(" device allowlist "))
-        );
-    }
-
-    for fixture in [
-        AllowlistFixture::AllForbiddenUnknownCensus,
-        AllowlistFixture::AllForbiddenMalformedCensus,
-    ] {
-        let directory = TestDirectory::new();
-        let (binary, marker) = stub_binary(&directory, StubBehavior::Allowlist(fixture));
-        let report = execute_plan(
-            &args(binary, directory.path().join("unused.json")),
-            plan(&Cli::command()).unwrap(),
-        )
-        .unwrap();
-        assert!(
-            report.failed(),
-            "{fixture:?} cannot prove there is no eligible port"
-        );
-        let result = report
-            .results
-            .iter()
-            .find(|result| result.command == "device allowlist")
-            .unwrap();
-        assert_eq!(result.classification, "blocked", "{fixture:?}");
-        assert_eq!(
-            result.failure,
-            Some("collection_completeness_unknown"),
-            "{fixture:?}"
-        );
-        assert!(!result.executed);
-        assert!(
-            !calls(&marker)
-                .iter()
-                .any(|line| line.contains(" device allowlist "))
-        );
-    }
-
-    for fixture in [
-        AllowlistFixture::UnknownStatus,
-        AllowlistFixture::MissingStatus,
-        AllowlistFixture::MalformedStatus,
-        AllowlistFixture::DetailsReadFailure,
-        AllowlistFixture::ShowIdentityMismatch,
-        AllowlistFixture::DetailsIdentityMismatch,
-        AllowlistFixture::DuplicatePortMapping,
-    ] {
-        let directory = TestDirectory::new();
-        let (binary, marker) = stub_binary(&directory, StubBehavior::Allowlist(fixture));
-        let report = execute_plan(
-            &args(binary, directory.path().join("unused.json")),
-            plan(&Cli::command()).unwrap(),
-        )
-        .unwrap();
-        assert!(report.failed(), "{fixture:?} cannot establish eligibility");
-        let allowlist = report
-            .results
-            .iter()
-            .find(|result| result.command == "device allowlist")
-            .unwrap();
-        assert_eq!(allowlist.classification, "blocked", "{fixture:?}");
-        assert!(!allowlist.executed, "{fixture:?}");
-        assert!(
-            !calls(&marker)
-                .iter()
-                .any(|line| line.contains(" device allowlist "))
-        );
-        assert!(
-            report.results.iter().any(|result| {
-                (result.command == "device details" || result.command == "device show")
-                    && result
-                        .argv
-                        .last()
-                        .is_some_and(|arg| arg == FIRST_SWITCH_MAC)
-                    && result.failure.is_some()
-            }),
-            "{fixture:?} records the actual bad discovery read"
-        );
-    }
-}
-
-#[test]
 fn empty_cli_collections_are_recorded_as_no_live_subject() {
     let directory = TestDirectory::new();
     let (binary, marker) = stub_binary(&directory, StubBehavior::EmptyCollections);
@@ -824,7 +405,6 @@ fn empty_cli_collections_are_recorded_as_no_live_subject() {
         ("policy list", "policy show"),
         ("port profile list", "port profile show"),
         ("port list", "port show"),
-        ("port list", "device allowlist"),
     ] {
         let source_result = report
             .results
@@ -848,20 +428,10 @@ fn empty_cli_collections_are_recorded_as_no_live_subject() {
             "{target} must not run without a subject"
         );
         assert!(target_result.selection.is_empty(), "{target}");
-        if target == "device allowlist" {
-            assert_eq!(
-                target_result.sample,
-                serde_json::json!({
-                    "reason":"no_current_positive_port",
-                    "positive_port_candidates_checked":0,
-                })
-            );
-        } else {
-            assert_eq!(
-                target_result.sample,
-                serde_json::json!({"empty_source":source})
-            );
-        }
+        assert_eq!(
+            target_result.sample,
+            serde_json::json!({"empty_source":source})
+        );
     }
     assert!(calls(&marker).iter().all(|line| {
         ![
@@ -871,7 +441,6 @@ fn empty_cli_collections_are_recorded_as_no_live_subject() {
             "policy show",
             "port profile show",
             "port show",
-            "device allowlist",
         ]
         .iter()
         .any(|command| line.contains(&format!("--site {SITE_ID} {command}")))

@@ -60,7 +60,6 @@ struct ReadResult {
     shape: Option<&'static str>,
     count: Option<usize>,
     complete: Option<bool>,
-    eligibility: Option<&'static str>,
     selection: Vec<Selection>,
     sample: Value,
     failure: Option<&'static str>,
@@ -120,7 +119,6 @@ pub fn run(args: Args) -> anyhow::Result<()> {
             shape: result.shape,
             count: result.count,
             complete: result.complete,
-            eligibility: result.eligibility,
             failure: result.failure,
         })
         .collect();
@@ -140,7 +138,6 @@ struct Summary<'a> {
     shape: Option<&'static str>,
     count: Option<usize>,
     complete: Option<bool>,
-    eligibility: Option<&'static str>,
     failure: Option<&'static str>,
 }
 
@@ -319,31 +316,6 @@ fn execute_plan(args: &Args, mut plan: Vec<Invocation>) -> anyhow::Result<Report
             break;
         };
         let invocation = plan.remove(index);
-        if invocation.path == "device allowlist" {
-            match discover_wired_allowlist_subject(args, &site, &mut report, &data_by_command) {
-                Ok(AllowlistDiscovery::Selected { suffix, selection }) => {
-                    let (result, _) = invoke(args, Some(&site), &invocation, &suffix, selection);
-                    report.results.push(result);
-                }
-                Ok(AllowlistDiscovery::NoLive {
-                    reason,
-                    checked_ports,
-                }) => {
-                    let mut result = no_live_subject_result(args, Some(&site), &invocation, reason);
-                    result.sample = serde_json::json!({
-                        "reason": reason,
-                        "positive_port_candidates_checked": checked_ports,
-                    });
-                    report.results.push(result);
-                }
-                Err(failure) => {
-                    report
-                        .results
-                        .push(blocked(args, Some(&site), &invocation, failure))
-                }
-            }
-            continue;
-        }
         let mut arguments = Vec::new();
         let mut selections = Vec::new();
         let mut failure = None;
@@ -377,10 +349,9 @@ fn execute_plan(args: &Args, mut plan: Vec<Invocation>) -> anyhow::Result<Report
                                     .is_some_and(|port| port > 0)
                             })
                         }
-                        (Some(_), Filter::WiredAllowlistEligiblePort) => None,
                         (Some(rows), Filter::Any) => rows.first().map(|row| (0, row)),
                         (None, Filter::Any) => Some((0, data)),
-                        (None, Filter::PositivePort | Filter::WiredAllowlistEligiblePort) => None,
+                        (None, Filter::PositivePort) => None,
                     };
                     let row = selected.map(|(_, row)| row);
                     let value = row.and_then(|row| {
@@ -467,361 +438,6 @@ fn collection_rows(value: &Value) -> Option<&[Value]> {
         .map(Vec::as_slice)
 }
 
-enum AllowlistDiscovery {
-    Selected {
-        suffix: Vec<String>,
-        selection: Vec<Selection>,
-    },
-    NoLive {
-        reason: &'static str,
-        checked_ports: usize,
-    },
-}
-
-struct WiredPortCandidate {
-    row_index: usize,
-    device_name: String,
-    faceplate_port: u64,
-    device_row_index: usize,
-    mac: String,
-}
-
-struct WiredDeviceRead {
-    show: Value,
-    details: Value,
-    show_result: usize,
-    details_result: usize,
-}
-
-fn discover_wired_allowlist_subject(
-    args: &Args,
-    site: &str,
-    report: &mut Report,
-    data_by_command: &BTreeMap<String, Value>,
-) -> Result<AllowlistDiscovery, &'static str> {
-    let port_list = data_by_command
-        .get("port list")
-        .ok_or("source_read_failed")?;
-    let port_rows = collection_rows(port_list).ok_or("malformed_collection")?;
-    let device_list = data_by_command
-        .get("device list")
-        .ok_or("source_read_failed")?;
-    let device_rows = collection_rows(device_list).ok_or("malformed_collection")?;
-    let mut seen_ports = BTreeSet::new();
-    let mut seen_macs = BTreeMap::<String, String>::new();
-    let mut saw_positive_port = false;
-    let device_show_invocation = read_invocation("device show")?;
-    let details_invocation = read_invocation("device details")?;
-    let mut device_reads = BTreeMap::<String, WiredDeviceRead>::new();
-    let mut checked_ports = 0;
-    for (row_index, row) in port_rows.iter().enumerate() {
-        let device_name = row
-            .get("Device")
-            .and_then(Value::as_str)
-            .filter(|name| safe_selector(name))
-            .ok_or("malformed_port_device")?;
-        let faceplate_port = row
-            .get("Port")
-            .and_then(Value::as_u64)
-            .ok_or("malformed_port_number")?;
-        if faceplate_port == 0 {
-            continue;
-        }
-        saw_positive_port = true;
-        let matching_devices: Vec<_> = device_rows
-            .iter()
-            .enumerate()
-            .filter(|(_, device)| device.get("name").and_then(Value::as_str) == Some(device_name))
-            .collect();
-        let [(device_row_index, device)] = matching_devices.as_slice() else {
-            return Err("device_identity_ambiguous_or_missing");
-        };
-        let mac = device
-            .get("mac")
-            .and_then(Value::as_str)
-            .filter(|mac| instantctl_api::client::reads::is_mac(mac))
-            .ok_or("device_identity_missing")?;
-        if seen_macs
-            .insert(mac.to_ascii_lowercase(), device_name.to_owned())
-            .is_some_and(|known_name| known_name != device_name)
-        {
-            return Err("device_identity_ambiguous_or_missing");
-        }
-        if !seen_ports.insert((mac.to_ascii_lowercase(), faceplate_port)) {
-            return Err("duplicate_port_identity");
-        }
-
-        let candidate = WiredPortCandidate {
-            row_index,
-            device_name: device_name.to_owned(),
-            faceplate_port,
-            device_row_index: *device_row_index,
-            mac: mac.to_owned(),
-        };
-        let mac_key = candidate.mac.to_ascii_lowercase();
-        if !device_reads.contains_key(&mac_key) {
-            let show_selection = vec![Selection {
-                source: "device list".into(),
-                row_index: candidate.device_row_index,
-                field: "mac".into(),
-                value: Value::String(candidate.mac.clone()),
-            }];
-            let (mut show_result, show) = invoke(
-                args,
-                Some(site),
-                &device_show_invocation,
-                std::slice::from_ref(&candidate.mac),
-                show_selection,
-            );
-            let show = match show {
-                Some(show) if show_result.failure.is_none() => show,
-                _ => {
-                    report.results.push(show_result);
-                    return Err("source_read_failed");
-                }
-            };
-            let show_id = show
-                .get("id")
-                .and_then(Value::as_str)
-                .filter(|id| !id.is_empty());
-            let show_mac = show
-                .get("mac")
-                .and_then(Value::as_str)
-                .filter(|mac| instantctl_api::client::reads::is_mac(mac));
-            if show_id.is_none() || show_mac.is_none() {
-                show_result.failure = Some("device_identity_missing");
-                show_result.classification = "failure";
-                report.results.push(show_result);
-                return Err("device_identity_missing");
-            }
-            let show_id = show_id.expect("identity checked");
-            let show_mac = show_mac.expect("identity checked");
-            if !show_mac.eq_ignore_ascii_case(&candidate.mac) {
-                show_result.failure = Some("device_identity_mismatch");
-                show_result.classification = "failure";
-                report.results.push(show_result);
-                return Err("device_identity_mismatch");
-            }
-            let show_result_index = report.results.len();
-            report.results.push(show_result);
-
-            let details_selection = vec![Selection {
-                source: "device list".into(),
-                row_index: candidate.device_row_index,
-                field: "mac".into(),
-                value: Value::String(candidate.mac.clone()),
-            }];
-            let (mut details_result, details) = invoke(
-                args,
-                Some(site),
-                &details_invocation,
-                std::slice::from_ref(&candidate.mac),
-                details_selection,
-            );
-            let details = match details {
-                Some(details) if details_result.failure.is_none() => details,
-                _ => {
-                    report.results.push(details_result);
-                    return Err("source_read_failed");
-                }
-            };
-            let details_id = details
-                .get("id")
-                .and_then(Value::as_str)
-                .filter(|id| !id.is_empty());
-            if details_id != Some(show_id) {
-                details_result.failure = Some("device_identity_mismatch");
-                details_result.classification = "failure";
-                report.results.push(details_result);
-                return Err("device_identity_mismatch");
-            }
-            let port_allowlists = details
-                .get("allowListByPortNumber")
-                .and_then(Value::as_object);
-            details_result.sample = serde_json::json!({
-                "allow_list_port_entries": port_allowlists.map_or(0, |entries| entries.len()),
-                "allow_list_trunk_entries": details
-                    .get("allowListByTrunkNumber")
-                    .and_then(Value::as_object)
-                    .map_or(0, |entries| entries.len()),
-            });
-            let Some(port_allowlists) = port_allowlists else {
-                details_result.failure = Some("allowlist_eligibility_unknown");
-                details_result.classification = "failure";
-                details_result.eligibility = Some("unknown");
-                report.results.push(details_result);
-                return Err("allowlist_eligibility_unknown");
-            };
-            if port_allowlists.values().any(|entry| !entry.is_object()) {
-                details_result.failure = Some("allowlist_eligibility_malformed");
-                details_result.classification = "failure";
-                details_result.eligibility = Some("unknown");
-                report.results.push(details_result);
-                return Err("allowlist_eligibility_malformed");
-            }
-            let details_result_index = report.results.len();
-            report.results.push(details_result);
-            device_reads.insert(
-                mac_key.clone(),
-                WiredDeviceRead {
-                    show,
-                    details,
-                    show_result: show_result_index,
-                    details_result: details_result_index,
-                },
-            );
-        }
-        let fresh = device_reads
-            .get(&mac_key)
-            .expect("device show and details were read for each candidate");
-        let (ethernet_port_index, api_port) =
-            match map_faceplate_port(&fresh.show, candidate.faceplate_port) {
-                Ok(mapping) => mapping,
-                Err(failure) => {
-                    report.results[fresh.show_result].failure = Some(failure);
-                    report.results[fresh.show_result].classification = "failure";
-                    return Err(failure);
-                }
-            };
-        let map_key = api_port.to_string();
-        let status = fresh
-            .details
-            .get("allowListByPortNumber")
-            .and_then(Value::as_object)
-            .and_then(|entries| entries.get(&map_key))
-            .and_then(|entry| entry.get("allowListState"))
-            .and_then(Value::as_str);
-        let eligibility = match status {
-            Some("forbidden") => "forbidden",
-            Some("allowed") => "allowed",
-            Some("maxEntityAllowedAllowListReached") => "max_entity_allowed",
-            Some("maxAllowedClientsReached") => "max_clients_reached",
-            _ => {
-                let result = &mut report.results[fresh.details_result];
-                result.failure = Some("allowlist_eligibility_unknown");
-                result.classification = "failure";
-                result.eligibility = Some("unknown");
-                return Err("allowlist_eligibility_unknown");
-            }
-        };
-        let faceplate = Value::from(candidate.faceplate_port);
-        let api_port_value = Value::from(api_port);
-        report.results[fresh.show_result].selection.extend([
-            Selection {
-                source: "port list".into(),
-                row_index: candidate.row_index,
-                field: "Device".into(),
-                value: Value::String(candidate.device_name.clone()),
-            },
-            Selection {
-                source: "port list".into(),
-                row_index: candidate.row_index,
-                field: "Port".into(),
-                value: faceplate.clone(),
-            },
-            Selection {
-                source: "device show".into(),
-                row_index: ethernet_port_index,
-                field: "ethernet_ports.faceplatePortNumber".into(),
-                value: faceplate.clone(),
-            },
-            Selection {
-                source: "device show".into(),
-                row_index: ethernet_port_index,
-                field: "ethernet_ports.portNumber".into(),
-                value: api_port_value.clone(),
-            },
-        ]);
-        report.results[fresh.details_result].eligibility = Some(eligibility);
-        report.results[fresh.details_result]
-            .selection
-            .push(Selection {
-                source: "device show".into(),
-                row_index: ethernet_port_index,
-                field: "ethernet_ports.portNumber".into(),
-                value: api_port_value,
-            });
-        report.results[fresh.details_result]
-            .selection
-            .push(Selection {
-                source: "device details".into(),
-                row_index: 0,
-                field: "allowListByPortNumber.allowListState".into(),
-                value: serde_json::json!({(map_key): status.unwrap()}),
-            });
-        checked_ports += 1;
-        if eligibility != "forbidden" {
-            return Ok(AllowlistDiscovery::Selected {
-                suffix: vec![
-                    candidate.mac,
-                    "--port".into(),
-                    candidate.faceplate_port.to_string(),
-                ],
-                selection: report.results[fresh.show_result]
-                    .selection
-                    .iter()
-                    .chain(&report.results[fresh.details_result].selection)
-                    .cloned()
-                    .collect(),
-            });
-        }
-    }
-    if !port_list.is_array() && port_list.get("complete").and_then(Value::as_bool) != Some(true) {
-        return Err("collection_completeness_unknown");
-    }
-
-    Ok(AllowlistDiscovery::NoLive {
-        reason: if saw_positive_port {
-            "all_current_positive_ports_forbidden"
-        } else {
-            "no_current_positive_port"
-        },
-        checked_ports,
-    })
-}
-
-fn map_faceplate_port(device: &Value, faceplate: u64) -> Result<(usize, u64), &'static str> {
-    let ports = device
-        .get("ethernet_ports")
-        .and_then(Value::as_array)
-        .ok_or("api_port_mapping_missing")?;
-    let mut faceplates = BTreeSet::new();
-    let mut api_ports = BTreeSet::new();
-    let mut selected = None;
-    for (index, port) in ports.iter().enumerate() {
-        let face = port
-            .get("faceplatePortNumber")
-            .and_then(Value::as_u64)
-            .filter(|number| *number > 0)
-            .ok_or("api_port_mapping_malformed")?;
-        let api = port
-            .get("portNumber")
-            .and_then(Value::as_u64)
-            .ok_or("api_port_mapping_malformed")?;
-        if !faceplates.insert(face) || !api_ports.insert(api) {
-            return Err("api_port_mapping_ambiguous");
-        }
-        if face == faceplate {
-            selected = Some((index, api));
-        }
-    }
-    selected.ok_or("api_port_mapping_missing")
-}
-
-fn read_invocation(path: &str) -> Result<Invocation, &'static str> {
-    ENTRIES
-        .iter()
-        .find(|entry| entry.path == path)
-        .and_then(|entry| match entry.action {
-            Action::Read(arguments) => Some(Invocation {
-                path: path.to_owned(),
-                arguments: arguments.to_vec(),
-            }),
-            Action::Exclude(_) => None,
-        })
-        .ok_or("allowlist_discovery_recipe_missing")
-}
-
 fn has_collection_dependents(source: &str) -> bool {
     ENTRIES.iter().any(|entry| match entry.action {
         Action::Read(arguments) => arguments.iter().any(|argument| {
@@ -888,7 +504,6 @@ fn blocked(
         shape: None,
         count: None,
         complete: None,
-        eligibility: None,
         selection: Vec::new(),
         sample: Value::Null,
         failure: Some(failure),
@@ -911,7 +526,6 @@ fn no_live_subject_result(
         shape: None,
         count: None,
         complete: None,
-        eligibility: None,
         selection: Vec::new(),
         sample: serde_json::json!({"empty_source": source}),
         failure: None,

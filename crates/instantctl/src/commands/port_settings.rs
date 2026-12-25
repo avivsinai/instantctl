@@ -134,7 +134,7 @@ pub async fn run_profile(
         _ => None,
     };
 
-    let (api, site, resolved) = selected_site_client(context).await?;
+    let (api, site, resolved) = super::site::read::selected(context).await?;
     match command {
         ProfileCommand::List => {
             let profiles =
@@ -298,7 +298,7 @@ pub async fn run_schedule(
         )?),
         ScheduleCommand::Show => None,
     };
-    let (api, site, resolved) = selected_site_client(context).await?;
+    let (api, site, resolved) = super::site::read::selected(context).await?;
     match command {
         ScheduleCommand::Show => Ok(CommandResult::success(
             instantctl_api::client::port_settings::poe_schedule(&api, &site).await?,
@@ -530,7 +530,7 @@ impl EeeArgs {
 
 pub async fn run_eee(args: EeeArgs, context: &CommandContext) -> anyhow::Result<CommandResult> {
     args.preflight(context)?;
-    let (api, site, resolved) = selected_site_client(context).await?;
+    let (api, site, resolved) = super::site::read::selected(context).await?;
     match args.command {
         EeeCommand::Show => Ok(CommandResult::success(
             instantctl_api::client::port_settings::power_management(&api, &site).await?,
@@ -554,20 +554,6 @@ pub async fn run_eee(args: EeeArgs, context: &CommandContext) -> anyhow::Result<
             .await
         }
     }
-}
-
-async fn selected_site_client(
-    context: &CommandContext,
-) -> Result<(crate::context::PortalClient, String, CommandContext), Error> {
-    super::site::read::check_site(context)?;
-    let resolved = if context.site.is_none() && context.token_source.uses_profile() {
-        context.resolve_profile_default().await?
-    } else {
-        context.clone()
-    };
-    let api = super::site::read::client(&resolved)?;
-    let site = super::site::read::site_id(&api, &resolved).await?;
-    Ok((api, site, resolved))
 }
 
 fn usage(message: &str) -> Error {

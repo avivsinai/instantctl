@@ -49,7 +49,7 @@ async fn port_set_preserves_full_object_and_ignores_telemetry() {
         inv(observed),
     ]);
     let api = make_client(&server, Duration::from_secs(2));
-    let p = plan_port_set(&api, SITE, "Switch", 1, patch(), false)
+    let p = plan_port_set(&api, SITE, "Switch", vec![1], patch(), false)
         .await
         .unwrap();
     assert_eq!(p.target["api_port_number"], 0);
@@ -83,7 +83,7 @@ async fn port_set_keeps_a_change_made_to_another_port_after_the_plan() {
         inv(desired.clone()),
     ]);
     let api = make_client(&server, Duration::from_secs(1));
-    let p = plan_port_set(&api, SITE, MAC, 1, patch(), false)
+    let p = plan_port_set(&api, SITE, MAC, vec![1], patch(), false)
         .await
         .unwrap();
     let report = apply_readback_once(&p.backend, &p.plan, Duration::from_secs(1))
@@ -99,6 +99,65 @@ async fn port_set_keeps_a_change_made_to_another_port_after_the_plan() {
     assert_eq!(report.outcome, Outcome::Verified);
 }
 #[tokio::test(start_paused = true)]
+async fn port_set_changes_several_ports_in_one_put_after_every_guard_passed() {
+    let _clock = keep_clock_paused().await;
+    let mut desired = device();
+    for row in [0, 2] {
+        desired["ethernetPorts"][row]["userDeactivated"] = json!(true);
+    }
+    let server = MockServer::start(vec![
+        inv(device()),
+        inv(device()),
+        Reply::empty(204),
+        inv(desired.clone()),
+    ]);
+    let api = make_client(&server, Duration::from_secs(1));
+    let p = plan_port_set(&api, SITE, MAC, vec![1, 3], patch(), false)
+        .await
+        .unwrap();
+    assert_eq!(p.target["ports"], json!([1, 3]));
+    assert_eq!(p.target["api_port_numbers"], json!([0, 2]));
+    assert_eq!(
+        p.plan.desired,
+        json!({"1":{"userDeactivated":true},"3":{"userDeactivated":true}})
+    );
+    let report = apply_readback_once(&p.backend, &p.plan, Duration::from_secs(1))
+        .await
+        .unwrap();
+    let requests = server.finish();
+    let puts: Vec<_> = requests.iter().filter(|r| r.method == "PUT").collect();
+    assert_eq!(puts.len(), 1);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&puts[0].body).unwrap(),
+        desired
+    );
+    assert_eq!(report.outcome, Outcome::Verified);
+
+    let mut uplink = device();
+    uplink["ethernetPorts"][2]["isUplink"] = json!(true);
+    let server = MockServer::start(vec![inv(uplink.clone())]);
+    let api = make_client(&server, Duration::from_secs(1));
+    let refused = plan_port_set(&api, SITE, MAC, vec![1, 3], patch(), false).await;
+    let refused = refused.err().unwrap();
+    assert_eq!(refused.kind, ErrorKind::Usage);
+    assert!(refused.message.starts_with("port 3: "), "{refused}");
+    assert_eq!(server.finish().len(), 1);
+
+    // The last port becomes an uplink while the plan waits for confirmation.
+    let server = MockServer::start(vec![inv(device()), inv(uplink)]);
+    let api = make_client(&server, Duration::from_secs(1));
+    let p = plan_port_set(&api, SITE, MAC, vec![1, 3], patch(), false)
+        .await
+        .unwrap();
+    let report = apply_readback_once(&p.backend, &p.plan, Duration::from_secs(1))
+        .await
+        .unwrap();
+    let refused = report.request_error.unwrap();
+    assert_eq!(refused.kind, ErrorKind::Usage);
+    assert!(refused.message.starts_with("port 3: "), "{refused}");
+    assert!(server.finish().iter().all(|r| r.method == "GET"));
+}
+#[tokio::test(start_paused = true)]
 async fn port_set_refuses_when_its_own_setting_changed_after_the_plan() {
     let _clock = keep_clock_paused().await;
     let mut changed = device();
@@ -109,7 +168,7 @@ async fn port_set_refuses_when_its_own_setting_changed_after_the_plan() {
         name: Some("printer".into()),
         ..Default::default()
     };
-    let p = plan_port_set(&api, SITE, MAC, 1, rename, false)
+    let p = plan_port_set(&api, SITE, MAC, vec![1], rename, false)
         .await
         .unwrap();
     let report = apply_readback_once(&p.backend, &p.plan, Duration::from_secs(1))
@@ -130,7 +189,7 @@ async fn port_set_that_changes_nothing_sends_no_write() {
         enabled: Some(true),
         ..Default::default()
     };
-    let p = plan_port_set(&api, SITE, MAC, 1, unchanged, false)
+    let p = plan_port_set(&api, SITE, MAC, vec![1], unchanged, false)
         .await
         .unwrap();
     let report = apply_readback_once(&p.backend, &p.plan, Duration::from_secs(1))
@@ -159,7 +218,7 @@ async fn protected_ports_refuse_before_write_and_force_never_reaches_cycle() {
             .unwrap();
         let server = MockServer::start(vec![inv(d.clone())]);
         let api = make_client(&server, Duration::from_secs(1));
-        let error = match plan_port_set(&api, SITE, MAC, face, patch(), false).await {
+        let error = match plan_port_set(&api, SITE, MAC, vec![face], patch(), false).await {
             Ok(_) => panic!("protected set accepted"),
             Err(e) => e,
         };
@@ -190,7 +249,7 @@ async fn ordinary_faceplates_are_not_site_specific_protected_ports() {
             inv(after),
         ]);
         let api = make_client(&server, Duration::from_secs(1));
-        let p = plan_port_set(&api, SITE, MAC, faceplate, patch(), false)
+        let p = plan_port_set(&api, SITE, MAC, vec![faceplate], patch(), false)
             .await
             .unwrap();
         assert_eq!(
@@ -216,7 +275,7 @@ async fn configured_protected_ports_match_switch_identity_and_physical_faceplate
         let api = make_client(&server, Duration::from_secs(1))
             .with_protected_ports(std::slice::from_ref(&entry))
             .unwrap();
-        let failure = match plan_port_set(&api, SITE, MAC, 1, patch(), false).await {
+        let failure = match plan_port_set(&api, SITE, MAC, vec![1], patch(), false).await {
             Ok(_) => panic!("configured protected port accepted without force"),
             Err(error) => error,
         };
@@ -235,7 +294,7 @@ async fn configured_protected_ports_match_switch_identity_and_physical_faceplate
         let api = make_client(&server, Duration::from_secs(1))
             .with_protected_ports(std::slice::from_ref(&entry))
             .unwrap();
-        let p = plan_port_set(&api, SITE, MAC, 1, patch(), true)
+        let p = plan_port_set(&api, SITE, MAC, vec![1], patch(), true)
             .await
             .unwrap();
         assert_eq!(
@@ -269,7 +328,7 @@ async fn configured_protected_ports_match_switch_identity_and_physical_faceplate
             .with_protected_ports(&[entry.into()])
             .unwrap();
         assert!(
-            plan_port_set(&api, SITE, MAC, 1, patch(), false)
+            plan_port_set(&api, SITE, MAC, vec![1], patch(), false)
                 .await
                 .is_ok()
         );
@@ -334,7 +393,7 @@ async fn force_allows_protected_configuration_but_unknown_safety_refuses() {
     let server = MockServer::start(vec![inv(d)]);
     let api = make_client(&server, Duration::from_secs(1));
     assert!(
-        plan_port_set(&api, SITE, MAC, 1, patch(), true)
+        plan_port_set(&api, SITE, MAC, vec![1], patch(), true)
             .await
             .is_ok()
     );
@@ -346,7 +405,7 @@ async fn force_allows_protected_configuration_but_unknown_safety_refuses() {
         .remove("isUplink");
     let server = MockServer::start(vec![inv(d)]);
     let api = make_client(&server, Duration::from_secs(1));
-    let e = match plan_port_set(&api, SITE, MAC, 1, patch(), true).await {
+    let e = match plan_port_set(&api, SITE, MAC, vec![1], patch(), true).await {
         Ok(_) => panic!("unknown safety accepted"),
         Err(e) => e,
     };
@@ -361,7 +420,7 @@ async fn force_allows_protected_configuration_but_unknown_safety_refuses() {
         .remove("trunkNumber");
     let server = MockServer::start(vec![inv(d)]);
     let api = make_client(&server, Duration::from_secs(1));
-    let e = match plan_port_set(&api, SITE, MAC, 1, patch(), true).await {
+    let e = match plan_port_set(&api, SITE, MAC, vec![1], patch(), true).await {
         Ok(_) => panic!("force bypassed unknown LAG membership on uplink"),
         Err(e) => e,
     };
@@ -410,7 +469,7 @@ async fn absent_duplicate_port_and_unknown_enum_do_not_write() {
             ..Default::default()
         };
         assert!(
-            plan_port_set(&api, SITE, MAC, 1, patch, false)
+            plan_port_set(&api, SITE, MAC, vec![1], patch, false)
                 .await
                 .is_err()
         );
@@ -418,7 +477,7 @@ async fn absent_duplicate_port_and_unknown_enum_do_not_write() {
     }
     let server = MockServer::start(vec![inv(device())]);
     let api = make_client(&server, Duration::from_secs(1));
-    let e = match plan_port_set(&api, SITE, MAC, 9, patch(), false).await {
+    let e = match plan_port_set(&api, SITE, MAC, vec![9], patch(), false).await {
         Ok(_) => panic!("absent port accepted"),
         Err(e) => e,
     };
@@ -439,6 +498,7 @@ async fn cycle_binds_api_port_rechecks_attachment_and_observes_false_to_true() {
     let p = plan_power_cycle(&api, SITE, MAC, 1).await.unwrap();
     assert!(!p.plan.current);
     assert!(p.plan.desired);
+    assert!(p.backend.is_short_lived());
     let report = apply_once(&p.backend, &p.plan, Duration::from_secs(1))
         .await
         .unwrap();
@@ -499,6 +559,7 @@ async fn client_cycle_refuses_when_the_client_moves_to_a_protected_port() {
     let (backend, _) = ClientMutation::plan(&api, SITE, CLIENT_MAC, Change::PowerCycle)
         .await
         .unwrap();
+    assert!(backend.is_short_lived());
     let written = backend
         .write(&State::PowerCycling {
             is_power_cycling: true,

@@ -75,9 +75,7 @@ pub async fn run(args: Args, context: &CommandContext) -> anyhow::Result<Command
             force,
             options,
         } => {
-            let site = context.site.as_deref().ok_or_else(|| {
-                Error::new(ErrorKind::Config, "LAG operations require --site <site-id>")
-            })?;
+            let site = super::site::read::required_site(context, "LAG operations require")?;
             let prepared = instantctl_api::ports::plan_lag_create(
                 &api,
                 site,
@@ -107,9 +105,7 @@ pub async fn run(args: Args, context: &CommandContext) -> anyhow::Result<Command
             force,
             options,
         } => {
-            let site = context.site.as_deref().ok_or_else(|| {
-                Error::new(ErrorKind::Config, "LAG operations require --site <site-id>")
-            })?;
+            let site = super::site::read::required_site(context, "LAG operations require")?;
             let prepared =
                 instantctl_api::ports::plan_lag_remove(&api, site, &device, trunk, force).await?;
             return crate::mutation::execute(

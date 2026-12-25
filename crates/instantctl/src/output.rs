@@ -72,7 +72,7 @@ pub fn write_data(
             let mut table = Table::new();
             match &value {
                 serde_json::Value::Object(object) => {
-                    table.set_header(object.keys().map(|key| key.to_uppercase()));
+                    table.set_header(object.keys().map(|key| terminal_safe(&key.to_uppercase())));
                     table.add_row(object.values().map(table_cell));
                 }
                 serde_json::Value::Array(items) => {
@@ -89,7 +89,9 @@ pub fn write_data(
                                 }
                             }
                         }
-                        table.set_header(columns.iter().map(|key| key.to_uppercase()));
+                        table.set_header(
+                            columns.iter().map(|key| terminal_safe(&key.to_uppercase())),
+                        );
                         for item in items {
                             table.add_row(columns.iter().map(|key| table_cell(&item[key])));
                         }
@@ -117,9 +119,25 @@ pub fn write_data(
 
 fn table_cell(value: &serde_json::Value) -> String {
     match value {
-        serde_json::Value::String(text) => text.clone(),
-        other => other.to_string(),
+        serde_json::Value::String(text) => terminal_safe(text),
+        other => terminal_safe(&other.to_string()),
     }
+}
+
+/// Escape the characters that can move the cursor, change the terminal, or
+/// reorder the text around them.
+pub fn terminal_safe(text: &str) -> String {
+    let mut safe = String::with_capacity(text.len());
+    for character in text.chars() {
+        if character.is_control()
+            || matches!(character, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+        {
+            safe.extend(character.escape_default());
+        } else {
+            safe.push(character);
+        }
+    }
+    safe
 }
 
 #[cfg(test)]
@@ -177,6 +195,31 @@ mod tests {
         assert!(text.contains("null"));
         assert!(text.contains("[1,2]"));
         assert!(!text.contains("DATA"));
+    }
+
+    #[test]
+    fn table_escapes_terminal_controls_and_json_keeps_them() {
+        let name = "\u{1b}[2J\r\u{7f}\u{9b}31m\u{202e}\u{2066}AP";
+        let value = serde_json::json!([{ name: "key", "name": name, "ports": [name] }]);
+        let mut bytes = Vec::new();
+        write_data(&mut bytes, Format::Table, &value).unwrap();
+        let text = String::from_utf8(bytes).unwrap();
+        for control in ['\u{1b}', '\r', '\u{7f}', '\u{9b}', '\u{202e}', '\u{2066}'] {
+            assert!(
+                !text.contains(control),
+                "{control:?} reached the terminal: {text:?}"
+            );
+        }
+        assert!(text.contains(r"\u{1b}[2J\r\u{7f}\u{9b}31m\u{202e}\u{2066}AP"));
+
+        let mut bytes = Vec::new();
+        write_data(&mut bytes, Format::Json, &value).unwrap();
+        assert_eq!(
+            serde_json::from_slice::<Value>(&bytes).unwrap(),
+            value,
+            "JSON output must keep the portal text"
+        );
+        assert!(String::from_utf8(bytes).unwrap().contains('\u{202e}'));
     }
 
     #[test]

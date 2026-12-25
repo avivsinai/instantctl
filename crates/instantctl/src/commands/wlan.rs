@@ -262,9 +262,7 @@ pub async fn run(args: Args, context: &CommandContext) -> anyhow::Result<Command
     match args.command {
         Command::Allowlist(args) => super::allowlist::run_wireless(args, context).await,
         Command::List | Command::Show { .. } => {
-            let context = with_profile_site(context).await?;
-            let api = super::site::read::client(&context)?;
-            let site = super::site::read::site_id(&api, &context).await?;
+            let (api, site, _) = super::site::read::selected(context).await?;
             let networks = instantctl_api::client::wlan::list(&api, &site).await?;
             render(args, &networks)
         }
@@ -290,9 +288,8 @@ async fn run_mutation(command: Command, context: &CommandContext) -> anyhow::Res
         patch.passphrase = Some(secret);
         patch.validate()?;
     }
-    let context = with_profile_site(context).await?;
-    let api = super::site::read::client(&context)?;
-    let site = super::site::read::site_id(&api, &context).await?;
+    // Keep the profile lookup after the local checks and the passphrase input.
+    let (api, site, context) = super::site::read::selected(context).await?;
     let (backend, plan) = match prepared.action {
         PreparedAction::Create => {
             WlanMutation::create(&api, &site, prepared.patch.expect("create patch")).await?
@@ -311,17 +308,6 @@ async fn run_mutation(command: Command, context: &CommandContext) -> anyhow::Res
         &context,
     )
     .await
-}
-
-async fn with_profile_site(context: &CommandContext) -> Result<CommandContext, Error> {
-    super::site::read::check_site(context)?;
-    // Keep profile lookup after local PSK/input validation. The dispatcher
-    // resolves defaults before running other cloud nouns.
-    if context.site.is_none() && context.token_source.uses_profile() {
-        context.resolve_profile_default().await
-    } else {
-        Ok(context.clone())
-    }
 }
 
 struct Prepared {

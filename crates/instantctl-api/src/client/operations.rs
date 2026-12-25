@@ -469,6 +469,9 @@ impl<T: TokenSource> ClientMutation<'_, T> {
 
 impl<T: TokenSource> Mutation for ClientMutation<'_, T> {
     type State = State;
+    fn is_short_lived(&self) -> bool {
+        matches!(self.read, Read::PowerCycle { .. })
+    }
     async fn read(&self) -> Result<State, Error> {
         if let Write::Rename(backend) = &self.write {
             return backend.read().await;
