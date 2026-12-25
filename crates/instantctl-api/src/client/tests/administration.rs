@@ -5,7 +5,7 @@ use crate::{
         add, change_role, check_account, get, maintenance, remove, select, support_token,
         validate_email, validate_role, validate_selector, validate_support_token_output,
     },
-    mutation::{Mutation, Outcome},
+    mutation::{Mutation, Outcome, apply_once},
 };
 use serde_json::{Value, json};
 use std::{path::PathBuf, time::Duration};
@@ -788,6 +788,23 @@ async fn maintenance_uses_empty_action_body_and_reads_back_boolean_state() {
         format!("/api/sites/{SITE}/administration?action=enableMaintenanceMode")
     );
     assert_eq!(body(&requests[2]), json!({}));
+}
+
+#[tokio::test]
+async fn maintenance_action_is_not_sent_when_the_mode_already_matches() {
+    let server = MockServer::start(vec![reply(admin(vec![target_account()], false))]);
+    let client = make_client(&server, Duration::from_secs(1));
+    let (mutation, plan) = maintenance(&client, SITE, false).await.unwrap();
+    let report = apply_once(&mutation, &plan, Duration::from_secs(1))
+        .await
+        .unwrap();
+    assert_eq!(report.outcome, Outcome::Unchanged);
+    assert!(
+        server
+            .finish()
+            .iter()
+            .all(|request| request.method == "GET")
+    );
 }
 
 #[tokio::test(start_paused = true)]

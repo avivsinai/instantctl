@@ -608,6 +608,10 @@ impl<T: TokenSource> AdminMutation<'_, T> {
 impl<T: TokenSource> Mutation for AdminMutation<'_, T> {
     type State = Value;
 
+    fn can_skip_matching_state(&self) -> bool {
+        true
+    }
+
     async fn read(&self) -> Result<Self::State, Error> {
         self.read_state().await
     }

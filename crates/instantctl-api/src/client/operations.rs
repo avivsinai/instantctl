@@ -472,6 +472,9 @@ impl<T: TokenSource> Mutation for ClientMutation<'_, T> {
     fn is_short_lived(&self) -> bool {
         matches!(self.read, Read::PowerCycle { .. })
     }
+    fn can_skip_matching_state(&self) -> bool {
+        matches!(self.read, Read::Watchlist | Read::Reservations | Read::Tags)
+    }
     async fn read(&self) -> Result<State, Error> {
         if let Write::Rename(backend) = &self.write {
             return backend.read().await;

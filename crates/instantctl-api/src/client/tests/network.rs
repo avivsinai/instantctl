@@ -1813,6 +1813,42 @@ async fn shared_service_change_toggles_every_type_for_one_mac_and_preserves_know
     );
 }
 
+#[tokio::test]
+async fn shared_service_action_is_not_sent_when_the_service_is_already_shared() {
+    const TARGET_MAC: &str = "02:00:00:00:00:01";
+    let server = MockServer::start(vec![collection_reply(vec![with_services(
+        wired(NETWORK_ID, NETWORK_NAME, 20),
+        vec![],
+        vec![service(
+            TARGET_MAC,
+            "airplay",
+            "ssid-1",
+            true,
+            "Conference Room",
+        )],
+    )])]);
+    let api = make_client(&server, Duration::from_secs(1));
+    let (backend, plan) = crate::client::network::SharedServiceMutation::update(
+        &api,
+        SITE,
+        NETWORK_ID,
+        "Conference Room",
+        true,
+    )
+    .await
+    .unwrap();
+    let report = apply_once(&backend, &plan, Duration::from_secs(1))
+        .await
+        .unwrap();
+    assert_eq!(report.outcome, Outcome::Unchanged);
+    assert!(
+        server
+            .finish()
+            .iter()
+            .all(|request| request.method == "GET")
+    );
+}
+
 #[tokio::test(start_paused = true)]
 async fn shared_service_unshare_is_verified_and_mismatched_readback_stays_unverified() {
     let _clock = keep_clock_paused().await;

@@ -422,6 +422,46 @@ async fn watchlist_action_is_read_back_from_the_summary() {
     );
 }
 
+#[tokio::test]
+async fn watchlist_action_is_not_sent_when_the_client_is_already_watched() {
+    let server = MockServer::start(vec![Reply::json(
+        200,
+        summaries(vec![client_summary(
+            json!({"isWatchlisted":true,"isWatchable":true}),
+        )]),
+    )]);
+    let client = make_client(&server, Duration::from_secs(1));
+    let (backend, plan) = ClientMutation::plan(&client, SITE, NAME, Change::Watchlist(true))
+        .await
+        .unwrap();
+    let report = apply_once(&backend, &plan, Duration::from_secs(1))
+        .await
+        .unwrap();
+    assert_eq!(report.outcome, Outcome::Unchanged);
+    assert!(
+        server
+            .finish()
+            .iter()
+            .all(|request| request.method == "GET")
+    );
+}
+
+#[tokio::test]
+async fn malformed_client_id_is_not_reported_as_an_attempted_request() {
+    let mut row = client_summary(json!({"isWatchlisted":false,"isWatchable":true}));
+    row["id"] = json!("client/1");
+    let server = MockServer::start(vec![Reply::json(200, summaries(vec![row]))]);
+    let client = make_client(&server, Duration::from_secs(1));
+    let (backend, plan) = ClientMutation::plan(&client, SITE, NAME, Change::Watchlist(true))
+        .await
+        .unwrap();
+    let report = apply_once(&backend, &plan, Duration::from_millis(300))
+        .await
+        .unwrap();
+    assert_eq!(report.request_error.unwrap().kind, ErrorKind::Config);
+    assert!(!report.request_attempted, "nothing was sent to the portal");
+}
+
 #[tokio::test(start_paused = true)]
 async fn removing_watchlist_membership_requires_explicit_false_readback() {
     let _clock = keep_clock_paused().await;

@@ -156,6 +156,55 @@ async fn profile_update_preserves_nested_unknown_fields_and_ignores_their_readba
 }
 
 #[tokio::test]
+async fn profile_update_refuses_an_uplink_that_was_assigned_after_the_plan() {
+    const DEVICE: &str = "aa:bb:cc:dd:ee:ff";
+    let before = profile(PROFILE_ID, "Desk");
+    let mut assigned = before.clone();
+    assigned["portAssignmentByDeviceId"] =
+        json!({DEVICE:[{"portNumber":13,"usePortProfile":true}]});
+    let mut after = assigned.clone();
+    after["name"] = json!("Desk Renamed");
+    let server = MockServer::start(vec![
+        Reply::json(200, profiles(vec![before])),
+        Reply::json(
+            200,
+            inventory_with(vec![switch(
+                DEVICE,
+                vec![json!({
+                    "portNumber":13,"faceplatePortNumber":14,"isUplink":true,
+                    "isDedicatedUplink":false,"trunkNumber":null,"portProfileId":null
+                })],
+                vec![],
+            )]),
+        ),
+        reply(assigned),
+        reply(json!({"id":PROFILE_ID,"kind":PROFILE_KIND})),
+        reply(after),
+    ]);
+    let client = make_client(&server, Duration::from_secs(1));
+    let prepared = plan_update_port_profile(
+        &client,
+        SITE,
+        PROFILE_ID,
+        ProfilePatch {
+            name: Some("Desk Renamed".into()),
+            ..ProfilePatch::default()
+        },
+        false,
+    )
+    .await
+    .expect("no port uses the profile at plan time");
+    let report = apply_once(&prepared.backend, &prepared.plan, Duration::from_secs(1))
+        .await
+        .unwrap();
+    assert_eq!(report.outcome, Outcome::Failed, "{report:?}");
+    assert_eq!(report.request_error.unwrap().kind, ErrorKind::Usage);
+    let requests = server.finish();
+    assert_eq!(requests.len(), 3, "the fresh copy needs no extra read");
+    assert!(requests.iter().all(|request| request.method == "GET"));
+}
+
+#[tokio::test]
 async fn configured_authoritative_faceplate_assignment_blocks_without_force_and_force_verifies_update()
  {
     const DEVICE: &str = "aa:bb:cc:dd:ee:ff";
