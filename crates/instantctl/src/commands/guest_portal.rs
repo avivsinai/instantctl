@@ -1,4 +1,4 @@
-use super::access_common::{self, usage};
+use super::access_common::usage;
 use crate::{
     context::{CommandContext, CommandResult},
     mutation::{self, Options},
@@ -131,9 +131,7 @@ pub async fn run(args: Args, context: &CommandContext) -> anyhow::Result<Command
             Some((patch, options))
         }
     };
-    let context = access_common::context(context).await?;
-    let api = super::site::read::client(&context)?;
-    let site = super::site::read::site_id(&api, &context).await?;
+    let (api, site, context) = super::site::read::selected(context).await?;
     if let Some((patch, options)) = prepared {
         let (backend, plan) = guest_portal::update(&api, &site, patch).await?;
         mutation::execute(

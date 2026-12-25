@@ -1,5 +1,5 @@
 use clap::Args as ClapArgs;
-use instantctl_api::{Error, ErrorKind, client::replace};
+use instantctl_api::client::replace;
 
 use crate::context::{CommandContext, CommandResult};
 
@@ -10,12 +10,7 @@ pub struct ReadArgs {
 }
 
 pub async fn run(args: ReadArgs, context: &CommandContext) -> anyhow::Result<CommandResult> {
-    let site = context.site.as_deref().ok_or_else(|| {
-        Error::new(
-            ErrorKind::Config,
-            "device replacement candidates require --site <site-id>",
-        )
-    })?;
+    let site = super::site::read::required_site(context, "device replacement candidates require")?;
     let client = context.client()?;
     let data = replace::candidates(&client, site, &args.device).await?;
     Ok(CommandResult::success(data))

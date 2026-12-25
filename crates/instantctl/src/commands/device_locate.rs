@@ -1,5 +1,5 @@
 use clap::{Args as ClapArgs, ValueEnum};
-use instantctl_api::{Error, ErrorKind, locator::Locator};
+use instantctl_api::locator::Locator;
 use serde_json::json;
 
 use crate::context::{CommandContext, CommandResult};
@@ -21,10 +21,7 @@ pub enum State {
 }
 
 pub async fn run(args: Args, context: &CommandContext) -> anyhow::Result<CommandResult> {
-    let site = context
-        .site
-        .as_deref()
-        .ok_or_else(|| Error::new(ErrorKind::Config, "device locate requires --site <site-id>"))?;
+    let site = super::site::read::required_site(context, "device locate requires")?;
     let client = context.client()?;
     let desired = matches!(args.state, State::On);
     let (backend, plan) = Locator::plan(&client, site, &args.device, desired).await?;

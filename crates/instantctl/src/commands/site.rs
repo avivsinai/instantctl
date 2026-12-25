@@ -293,20 +293,9 @@ fn render(args: Args, context: &CommandContext, models: &[Site]) -> anyhow::Resu
     let data = match args.command {
         Command::List => Value::Array(sites.iter().map(summary).collect()),
         Command::Show { id } => {
-            let selector = match id.or_else(|| context.site.clone()) {
+            let selector = match id {
                 Some(id) => id,
-                None if sites.len() == 1 => {
-                    sites[0]["id"].as_str().expect("validated site").to_owned()
-                }
-                None if sites.is_empty() => {
-                    return Err(Error::new(ErrorKind::NotFound, "no sites are available").into());
-                }
-                None => {
-                    return Err(read::config(
-                        "multiple sites are available; select one with --site <UUID>",
-                    )
-                    .into());
-                }
+                None => read::selected_site(context, models)?,
             };
             let matches: Vec<_> = sites
                 .iter()

@@ -1,4 +1,4 @@
-use super::access_common::{self, usage};
+use super::access_common::usage;
 use crate::{
     context::{CommandContext, CommandResult},
     mutation::{self, Options},
@@ -162,9 +162,7 @@ enum Action {
 pub async fn run(args: Args, context: &CommandContext) -> anyhow::Result<CommandResult> {
     match args.command {
         Command::List | Command::Show { .. } => {
-            let context = access_common::context(context).await?;
-            let api = super::site::read::client(&context)?;
-            let site = super::site::read::site_id(&api, &context).await?;
+            let (api, site, context) = super::site::read::selected(context).await?;
             let rows = schedule::list(&api, &site).await?;
             Ok(CommandResult::success(match args.command {
                 Command::Show { id } => schedule::show(&rows, &id)?,
@@ -208,9 +206,7 @@ pub async fn run(args: Args, context: &CommandContext) -> anyhow::Result<Command
                 return Err(usage("specify at least one schedule change").into());
             }
             options.preflight(context.token_source)?;
-            let context = access_common::context(context).await?;
-            let api = super::site::read::client(&context)?;
-            let site = super::site::read::site_id(&api, &context).await?;
+            let (api, site, context) = super::site::read::selected(context).await?;
             let (backend, plan) = match action {
                 Action::Create => schedule::create(&api, &site, patch).await?,
                 Action::Update(id) => schedule::update(&api, &site, &id, patch).await?,

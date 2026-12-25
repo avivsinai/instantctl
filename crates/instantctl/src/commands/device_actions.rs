@@ -1,10 +1,7 @@
 use std::time::Duration;
 
 use clap::Args as ClapArgs;
-use instantctl_api::{
-    Error, ErrorKind,
-    device::{plan_forget, plan_reboot},
-};
+use instantctl_api::device::{plan_forget, plan_reboot};
 use serde_json::json;
 
 use crate::{
@@ -35,10 +32,7 @@ pub async fn run_reboot(
     args: RebootArgs,
     context: &CommandContext,
 ) -> anyhow::Result<CommandResult> {
-    let site = context
-        .site
-        .as_deref()
-        .ok_or_else(|| Error::new(ErrorKind::Config, "device reboot requires --site <site-id>"))?;
+    let site = super::site::read::required_site(context, "device reboot requires")?;
     let client = context.client()?;
     let prepared = plan_reboot(&client, site, &args.device).await?;
     let instantctl_api::device::Prepared {
@@ -67,10 +61,7 @@ pub async fn run_forget(
     args: ForgetArgs,
     context: &CommandContext,
 ) -> anyhow::Result<CommandResult> {
-    let site = context
-        .site
-        .as_deref()
-        .ok_or_else(|| Error::new(ErrorKind::Config, "device forget requires --site <site-id>"))?;
+    let site = super::site::read::required_site(context, "device forget requires")?;
     let client = context.client()?;
     let prepared = plan_forget(&client, site, &args.device).await?;
     let instantctl_api::device::Prepared {

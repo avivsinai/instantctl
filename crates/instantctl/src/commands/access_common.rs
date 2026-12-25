@@ -1,4 +1,4 @@
-use crate::{context::CommandContext, credentials::CredentialSource};
+use crate::credentials::CredentialSource;
 use clap::Args;
 use instantctl_api::{
     Error, ErrorKind,
@@ -7,14 +7,6 @@ use instantctl_api::{
 };
 use std::io::{self, IsTerminal, Read};
 
-pub(super) async fn context(context: &CommandContext) -> Result<CommandContext, Error> {
-    super::site::read::check_site(context)?;
-    if context.site.is_none() && context.token_source.uses_profile() {
-        context.resolve_profile_default().await
-    } else {
-        Ok(context.clone())
-    }
-}
 pub(super) fn usage(message: &str) -> Error {
     Error::new(ErrorKind::Usage, message)
 }

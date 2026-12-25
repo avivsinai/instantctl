@@ -4,7 +4,7 @@ use crate::{
 };
 use clap::{Args as ClapArgs, ValueEnum};
 use instantctl_api::{
-    Error, ErrorKind,
+    Error,
     ports::{self, MirrorPatch, PortConnection, PortPatch},
 };
 use serde_json::{Value, json};
@@ -108,12 +108,7 @@ pub enum Direction {
     Rx,
 }
 fn site(context: &CommandContext) -> Result<&str, Error> {
-    context.site.as_deref().ok_or_else(|| {
-        Error::new(
-            ErrorKind::Config,
-            "port operations require --site <site-id>",
-        )
-    })
+    super::site::read::required_site(context, "port operations require")
 }
 
 pub async fn run_set(args: SetArgs, context: &CommandContext) -> anyhow::Result<CommandResult> {

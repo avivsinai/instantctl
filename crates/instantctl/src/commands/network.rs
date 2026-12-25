@@ -192,28 +192,13 @@ impl PatchArgs {
 pub async fn run(args: Args, context: &CommandContext) -> anyhow::Result<CommandResult> {
     match args.command {
         Command::List | Command::Show { .. } => {
-            let context = with_profile_site(context).await?;
-            let api = super::site::read::client(&context)?;
-            let site = super::site::read::site_id(&api, &context).await?;
+            let (api, site, _) = super::site::read::selected(context).await?;
             let networks = network::list(&api, &site).await?;
             render(args, &networks)
         }
         Command::SharedServices { command } => run_services(command, context).await,
-        Command::Routing(args) => {
-            args.preflight(context)?;
-            let context = with_profile_site(context).await?;
-            super::network_routing::run(args, &context).await
-        }
+        Command::Routing(args) => super::network_routing::run(args, context).await,
         command => run_mutation(command, context).await,
-    }
-}
-
-async fn with_profile_site(context: &CommandContext) -> Result<CommandContext, Error> {
-    super::site::read::check_site(context)?;
-    if context.site.is_none() && context.token_source.uses_profile() {
-        context.resolve_profile_default().await
-    } else {
-        Ok(context.clone())
     }
 }
 
@@ -294,9 +279,7 @@ fn prepare(command: Command) -> Result<Prepared, Error> {
 async fn run_mutation(command: Command, context: &CommandContext) -> anyhow::Result<CommandResult> {
     let prepared = prepare(command)?;
     prepared.options.preflight(context.token_source)?;
-    let context = with_profile_site(context).await?;
-    let api = super::site::read::client(&context)?;
-    let site = super::site::read::site_id(&api, &context).await?;
+    let (api, site, context) = super::site::read::selected(context).await?;
     let (backend, plan) = match prepared.action {
         Action::Create(membership) => {
             NetworkMutation::create(&api, &site, prepared.patch, membership).await?
@@ -333,9 +316,7 @@ async fn run_services(
     if let Some(options) = options {
         options.preflight(context.token_source)?;
     }
-    let context = with_profile_site(context).await?;
-    let api = super::site::read::client(&context)?;
-    let site = super::site::read::site_id(&api, &context).await?;
+    let (api, site, context) = super::site::read::selected(context).await?;
     match command {
         ServicesCommand::Status => Ok(CommandResult::success(
             network::shared_services_status(&api, &site).await?,
