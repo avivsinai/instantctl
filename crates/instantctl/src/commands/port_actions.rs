@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 pub struct SetArgs {
     pub device: String,
     /// One port, or several ports of this switch separated by commas (e.g. 1,2,5).
-    #[arg(value_name="PORTS",required=true,value_delimiter=',',value_parser=clap::value_parser!(u64).range(1..))]
+    #[arg(value_name="PORTS",required=true,action=clap::ArgAction::Set,num_args=1,value_delimiter=',',value_parser=clap::value_parser!(u64).range(1..))]
     pub ports: Vec<u64>,
     #[arg(long)]
     pub name: Option<String>,

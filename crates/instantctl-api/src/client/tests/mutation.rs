@@ -397,6 +397,7 @@ async fn rejected_write_is_read_back_once_and_reported_at_once() {
 #[derive(Default)]
 struct SlowChange {
     reads: Mutex<Vec<Instant>>,
+    short_lived: bool,
 }
 
 impl Mutation for SlowChange {
@@ -408,6 +409,9 @@ impl Mutation for SlowChange {
     }
     async fn write(&self, _: &bool) -> Result<(), crate::Error> {
         Ok(())
+    }
+    fn is_short_lived(&self) -> bool {
+        self.short_lived
     }
 }
 
@@ -432,4 +436,25 @@ async fn readback_of_a_slow_change_starts_quick_and_slows_down_to_five_seconds()
     );
     assert!(pauses[..4].iter().all(|pause| pause.as_millis() < 500));
     assert_eq!(pauses.iter().max(), Some(&Duration::from_secs(5)));
+}
+
+#[tokio::test(start_paused = true)]
+async fn readback_of_a_short_lived_state_stays_quick() {
+    let change = SlowChange {
+        short_lived: true,
+        ..Default::default()
+    };
+    let plan = Plan {
+        current: false,
+        desired: true,
+    };
+    apply_once(&change, &plan, Duration::from_secs(120))
+        .await
+        .unwrap();
+    let reads = change.reads.into_inner().unwrap();
+    assert!(
+        reads
+            .windows(2)
+            .all(|pair| (pair[1] - pair[0]).as_millis() < 500)
+    );
 }

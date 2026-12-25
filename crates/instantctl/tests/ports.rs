@@ -150,6 +150,7 @@ fn cycle_has_no_force_override_and_invalid_ports_are_usage() {
         vec!["port", "power-cycle", "Switch", "0"],
         vec!["port", "set", "Switch", "1"],
         vec!["port", "set", "Switch", "1,0", "--enabled", "false"],
+        vec!["port", "set", "Switch", "1", "2", "--enabled", "false"],
         vec!["port", "set", "Switch", "1", "--poe-mode", "disabled"],
         vec!["lag", "create", "Switch", "0", "--ports", "1,2"],
     ] {
