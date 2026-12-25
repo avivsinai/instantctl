@@ -439,6 +439,7 @@ async fn cycle_binds_api_port_rechecks_attachment_and_observes_false_to_true() {
     let p = plan_power_cycle(&api, SITE, MAC, 1).await.unwrap();
     assert!(!p.plan.current);
     assert!(p.plan.desired);
+    assert!(p.backend.is_short_lived());
     let report = apply_once(&p.backend, &p.plan, Duration::from_secs(1))
         .await
         .unwrap();
@@ -499,6 +500,7 @@ async fn client_cycle_refuses_when_the_client_moves_to_a_protected_port() {
     let (backend, _) = ClientMutation::plan(&api, SITE, CLIENT_MAC, Change::PowerCycle)
         .await
         .unwrap();
+    assert!(backend.is_short_lived());
     let written = backend
         .write(&State::PowerCycling {
             is_power_cycling: true,

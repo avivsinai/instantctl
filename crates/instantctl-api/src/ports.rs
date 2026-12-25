@@ -1074,6 +1074,9 @@ impl<T: TokenSource> PowerCycle<'_, T> {
 }
 impl<T: TokenSource> Mutation for PowerCycle<'_, T> {
     type State = bool;
+    fn is_short_lived(&self) -> bool {
+        true
+    }
     async fn read(&self) -> Result<bool, Error> {
         self.observe().await
     }

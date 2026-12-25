@@ -2,10 +2,11 @@ use super::*;
 use crate::{
     ErrorKind,
     locator::Locator,
-    mutation::{Outcome, apply_once},
+    mutation::{Mutation, Outcome, Plan, apply_once},
 };
 use serde_json::{Value, json};
-use std::time::Duration;
+use std::{sync::Mutex, time::Duration};
+use tokio::time::Instant;
 
 const SITE: &str = "123e4567-e89b-12d3-a456-426614174000";
 const DEVICE_ID: &str = "aa:bb:cc:dd:ee:ff";
@@ -390,4 +391,45 @@ async fn rejected_write_is_read_back_once_and_reported_at_once() {
     assert_eq!(report.observed, Some(false));
     assert_eq!(report.readback_attempts, 1);
     assert_eq!(server.finish().len(), 3);
+}
+
+/// Reaches the requested state one minute after the first readback.
+#[derive(Default)]
+struct SlowChange {
+    reads: Mutex<Vec<Instant>>,
+}
+
+impl Mutation for SlowChange {
+    type State = bool;
+    async fn read(&self) -> Result<bool, crate::Error> {
+        let mut reads = self.reads.lock().unwrap();
+        reads.push(Instant::now());
+        Ok(reads[0].elapsed() >= Duration::from_secs(60))
+    }
+    async fn write(&self, _: &bool) -> Result<(), crate::Error> {
+        Ok(())
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn readback_of_a_slow_change_starts_quick_and_slows_down_to_five_seconds() {
+    let change = SlowChange::default();
+    let plan = Plan {
+        current: false,
+        desired: true,
+    };
+    let report = apply_once(&change, &plan, Duration::from_secs(120))
+        .await
+        .unwrap();
+
+    assert_eq!(report.outcome, Outcome::Verified);
+    let reads = change.reads.into_inner().unwrap();
+    let pauses: Vec<_> = reads.windows(2).map(|pair| pair[1] - pair[0]).collect();
+    assert!(
+        reads.len() <= 30,
+        "one minute of waiting must not need {} portal reads",
+        reads.len()
+    );
+    assert!(pauses[..4].iter().all(|pause| pause.as_millis() < 500));
+    assert_eq!(pauses.iter().max(), Some(&Duration::from_secs(5)));
 }

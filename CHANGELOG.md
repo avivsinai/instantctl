@@ -11,6 +11,9 @@ Changes to this project are recorded here.
   profile.
 - A full-object update (PUT) that changes nothing sends no write. It reports the new outcome
   `unchanged` with `request_attempted: false` and exits 0.
+- The pause between readbacks grows from 0.4 to 5 seconds, so a long wait, for
+  example for `device reboot`, sends far fewer requests to the portal. A power
+  cycle is still read every 0.4 seconds.
 
 ### Fixed
 - A write that the portal rejects reports the error after one readback. A write
