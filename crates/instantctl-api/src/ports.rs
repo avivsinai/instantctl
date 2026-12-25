@@ -542,7 +542,7 @@ pub async fn plan_port_set<'a, T: TokenSource>(
     let (resource, device, _) = DeviceResource::resolve(client, site, selector).await?;
     let protected = client.protected_ports().to_vec();
     let several = faceplates.len() > 1;
-    let refusal = |face: u64, error: Error| {
+    let refusal = move |face: u64, error: Error| {
         if several {
             Error::new(error.kind, format!("port {face}: {}", error.message))
         } else {
@@ -597,7 +597,8 @@ pub async fn plan_port_set<'a, T: TokenSource>(
         },
         move |d| {
             for &(face, _) in &selected {
-                guard_faceplate(d, face, &protected, force)?;
+                guard_faceplate(d, face, &protected, force)
+                    .map_err(|error| refusal(face, error))?;
             }
             for &(_, api) in &selected {
                 let row = d["ethernetPorts"]

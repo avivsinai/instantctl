@@ -166,6 +166,7 @@ pub async fn apply_once<M: Mutation>(
     let readback_started = Instant::now();
     while Instant::now() < deadline {
         report.readback_attempts += 1;
+        let read_started = Instant::now();
         match timeout_at(deadline, mutation.read()).await {
             Ok(Ok(observed)) => {
                 let matches = observed == plan.desired;
@@ -196,11 +197,18 @@ pub async fn apply_once<M: Mutation>(
         if rejected {
             break;
         }
-        let pause = if mutation.is_short_lived() {
+        let mut pause = if mutation.is_short_lived() {
             FIRST_READBACK_PAUSE
         } else {
             (readback_started.elapsed() / 5).clamp(FIRST_READBACK_PAUSE, LONGEST_READBACK_PAUSE)
         };
+        // Start one last read as late as it can still finish before the deadline.
+        let before_last_read = deadline
+            .saturating_duration_since(Instant::now())
+            .saturating_sub(read_started.elapsed() + FIRST_READBACK_PAUSE);
+        if !before_last_read.is_zero() {
+            pause = pause.min(before_last_read);
+        }
         sleep_until((Instant::now() + pause).min(deadline)).await;
     }
     Ok(report)

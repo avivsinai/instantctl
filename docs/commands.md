@@ -258,8 +258,9 @@ response bodies or request URLs. The mutation library also supports full-object
 PUT preparation: select the object from complete inventory, preserve other fields,
 send it once, and verify fresh readback. A single monotonic deadline bounds
 the write and its readback polling. The pause between readbacks is 0.4 seconds
-at first and grows to 5 seconds. For a power cycle it stays at 0.4 seconds,
-because the portal shows that state for only a short time.
+at first and grows to 5 seconds, with one last read shortly before the deadline.
+For a power cycle it stays at 0.4 seconds, because the portal shows that state
+for only a short time.
 
 A full-object update reads the object again after the confirmation and changes
 only the requested fields of that copy, so a change that someone else made to

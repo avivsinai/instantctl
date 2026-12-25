@@ -393,9 +393,11 @@ async fn rejected_write_is_read_back_once_and_reported_at_once() {
     assert_eq!(server.finish().len(), 3);
 }
 
-/// Reaches the requested state one minute after the first readback.
+/// Reaches the requested state `after` the first readback.
 #[derive(Default)]
 struct SlowChange {
+    after: Duration,
+    read_time: Duration,
     reads: Mutex<Vec<Instant>>,
     short_lived: bool,
 }
@@ -403,9 +405,13 @@ struct SlowChange {
 impl Mutation for SlowChange {
     type State = bool;
     async fn read(&self) -> Result<bool, crate::Error> {
-        let mut reads = self.reads.lock().unwrap();
-        reads.push(Instant::now());
-        Ok(reads[0].elapsed() >= Duration::from_secs(60))
+        let changed = {
+            let mut reads = self.reads.lock().unwrap();
+            reads.push(Instant::now());
+            reads[0].elapsed() >= self.after
+        };
+        tokio::time::sleep(self.read_time).await;
+        Ok(changed)
     }
     async fn write(&self, _: &bool) -> Result<(), crate::Error> {
         Ok(())
@@ -417,7 +423,10 @@ impl Mutation for SlowChange {
 
 #[tokio::test(start_paused = true)]
 async fn readback_of_a_slow_change_starts_quick_and_slows_down_to_five_seconds() {
-    let change = SlowChange::default();
+    let change = SlowChange {
+        after: Duration::from_secs(60),
+        ..Default::default()
+    };
     let plan = Plan {
         current: false,
         desired: true,
@@ -439,8 +448,33 @@ async fn readback_of_a_slow_change_starts_quick_and_slows_down_to_five_seconds()
 }
 
 #[tokio::test(start_paused = true)]
+async fn readback_sees_a_change_shortly_before_the_timeout() {
+    let change = SlowChange {
+        after: Duration::from_millis(13_800),
+        read_time: Duration::from_millis(600),
+        ..Default::default()
+    };
+    let plan = Plan {
+        current: false,
+        desired: true,
+    };
+    let report = apply_once(&change, &plan, Duration::from_secs(15))
+        .await
+        .unwrap();
+    let reads = change.reads.into_inner().unwrap();
+    assert_eq!(
+        report.outcome,
+        Outcome::Verified,
+        "the last of {} reads started {:?} after the first",
+        reads.len(),
+        *reads.last().unwrap() - reads[0]
+    );
+}
+
+#[tokio::test(start_paused = true)]
 async fn readback_of_a_short_lived_state_stays_quick() {
     let change = SlowChange {
+        after: Duration::from_secs(60),
         short_lived: true,
         ..Default::default()
     };

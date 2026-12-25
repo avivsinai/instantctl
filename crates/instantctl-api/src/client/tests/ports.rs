@@ -152,7 +152,9 @@ async fn port_set_changes_several_ports_in_one_put_after_every_guard_passed() {
     let report = apply_readback_once(&p.backend, &p.plan, Duration::from_secs(1))
         .await
         .unwrap();
-    assert_eq!(report.error_kind(), Some(ErrorKind::Usage));
+    let refused = report.request_error.unwrap();
+    assert_eq!(refused.kind, ErrorKind::Usage);
+    assert!(refused.message.starts_with("port 3: "), "{refused}");
     assert!(server.finish().iter().all(|r| r.method == "GET"));
 }
 #[tokio::test(start_paused = true)]
