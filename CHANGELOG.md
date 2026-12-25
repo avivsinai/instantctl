@@ -46,7 +46,7 @@ Changes to this project are recorded here.
   terminal. JSON and YAML output do not change.
 - `event list --follow` warns once on stderr when new events arrive that it does
   not show, because they have no time or are older than the newest event. With
-  `--since` too, events with no time stay hidden without a warning.
+  `--follow --since`, events with no time stay hidden without a warning.
 - `event list --since` without `--follow` now says on stderr how many events it
   leaves out because they have no time.
 - Allow list, watchlist, client tag, client IP reservation, shared service, user

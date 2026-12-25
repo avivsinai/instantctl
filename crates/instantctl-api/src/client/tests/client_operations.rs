@@ -423,27 +423,42 @@ async fn watchlist_action_is_read_back_from_the_summary() {
 }
 
 #[tokio::test]
-async fn watchlist_action_is_not_sent_when_the_client_is_already_watched() {
-    let server = MockServer::start(vec![Reply::json(
-        200,
-        summaries(vec![client_summary(
-            json!({"isWatchlisted":true,"isWatchable":true}),
-        )]),
-    )]);
-    let client = make_client(&server, Duration::from_secs(1));
-    let (backend, plan) = ClientMutation::plan(&client, SITE, NAME, Change::Watchlist(true))
-        .await
-        .unwrap();
-    let report = apply_once(&backend, &plan, Duration::from_secs(1))
-        .await
-        .unwrap();
-    assert_eq!(report.outcome, Outcome::Unchanged);
-    assert!(
-        server
-            .finish()
-            .iter()
-            .all(|request| request.method == "GET")
-    );
+async fn client_action_is_not_sent_when_the_client_already_has_the_state() {
+    let row = client_summary(json!({
+        "isWatchlisted":true,"isWatchable":true,"canReserveIpAddress":true,
+        "classification":[{"id":"tag-1","str":"Office"}]
+    }));
+    let scope = json!({
+        "networkId":"network-1","isDhcpServer":true,
+        "dhcpScope":{"ipReservations":[{"macAddress":MAC,"ipAddress":"192.0.2.20"}]}
+    });
+    let mut results = Vec::new();
+    for change in [
+        Change::Watchlist(true),
+        Change::ReserveIp {
+            network: "network-1".into(),
+            ip: Ipv4Addr::new(192, 0, 2, 20),
+        },
+        Change::Tags {
+            mode: TagMode::Add,
+            tags: vec!["Office".into()],
+        },
+    ] {
+        let server = MockServer::start(vec![Reply::json(
+            200,
+            summaries_with_scopes(vec![row.clone()], vec![scope.clone()]),
+        )]);
+        let client = make_client(&server, Duration::from_secs(1));
+        let (backend, plan) = ClientMutation::plan(&client, SITE, NAME, change)
+            .await
+            .unwrap();
+        let report = apply_once(&backend, &plan, Duration::from_secs(1))
+            .await
+            .unwrap();
+        let only_reads = server.finish().iter().all(|r| r.method == "GET");
+        results.push((report.outcome, only_reads));
+    }
+    assert_eq!(results, [(Outcome::Unchanged, true); 3]);
 }
 
 #[tokio::test]

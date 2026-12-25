@@ -807,6 +807,31 @@ async fn maintenance_action_is_not_sent_when_the_mode_already_matches() {
     );
 }
 
+#[tokio::test]
+async fn role_change_is_not_sent_when_the_account_already_has_the_role() {
+    let account = reply(admin(vec![target_account()], false));
+    let caps = reply(capabilities(&[USER_ROLES], 4));
+    let allowed = reply(permissions(&[CHANGE_ROLE_PERMISSION]));
+    let server = MockServer::start(vec![
+        account.clone(),
+        caps.clone(),
+        allowed.clone(),
+        account.clone(),
+        caps,
+        allowed,
+        account,
+    ]);
+    let client = make_client(&server, Duration::from_secs(1));
+    let (mutation, plan) = change_role(&client, SITE, "user-1".into(), "operator".into())
+        .await
+        .unwrap();
+    let report = apply_once(&mutation, &plan, Duration::from_secs(1))
+        .await
+        .unwrap();
+    assert_eq!(report.outcome, Outcome::Unchanged);
+    assert_eq!(server.finish().len(), 4, "one fresh read and no action");
+}
+
 #[tokio::test(start_paused = true)]
 async fn failed_maintenance_action_is_not_success_even_when_readback_matches() {
     let _clock = keep_clock_paused().await;
