@@ -193,3 +193,65 @@ fn port_help_exposes_feature_commands() {
         assert!(help.contains(verb), "{verb}");
     }
 }
+
+#[test]
+fn mirror_option_set_conflicts_are_refused_before_credentials() {
+    for args in [
+        vec![
+            "port",
+            "mirror",
+            "Switch",
+            "--enabled",
+            "--destination",
+            "2",
+        ],
+        vec![
+            "port",
+            "mirror",
+            "Switch",
+            "--enabled",
+            "--sources",
+            "1",
+            "--network",
+            "LAN",
+        ],
+        vec![
+            "port",
+            "mirror",
+            "Switch",
+            "--destination",
+            "2",
+            "--sources",
+            "1",
+        ],
+        vec!["port", "mirror", "Switch", "--network", "LAN"],
+    ] {
+        let e = error(cli(&args));
+        assert_eq!(e["kind"], "usage", "{args:?}: {e}");
+        assert!(
+            !e["message"]
+                .as_str()
+                .unwrap()
+                .contains("HPE_INSTANT_ON_TOKEN"),
+            "{args:?}: {e}"
+        );
+    }
+}
+
+#[test]
+fn lag_create_port_count_is_refused_before_credentials() {
+    for args in [
+        vec!["lag", "create", "Switch", "1", "--ports", "1"],
+        vec!["lag", "create", "Switch", "1", "--ports", "1,1"],
+    ] {
+        let e = error(cli(&args));
+        assert_eq!(e["kind"], "usage", "{args:?}: {e}");
+        assert!(
+            e["message"]
+                .as_str()
+                .unwrap()
+                .contains("at least two different ports"),
+            "{args:?}: {e}"
+        );
+    }
+}

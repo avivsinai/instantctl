@@ -91,15 +91,61 @@ struct Settings {
     band_mapping: Option<BandMapping>,
 }
 impl Settings {
-    fn patch(self) -> Patch {
+    fn patch(&self) -> Patch {
         Patch {
             band: self.band,
             width: self.width,
-            channels: self.channels,
+            channels: self.channels.clone(),
             min_power: self.min_power,
             max_power: self.max_power,
             mapping: self.band_mapping,
             ..Patch::default()
+        }
+    }
+}
+
+impl Args {
+    /// Validate local input and mutation confirmation before credentials load.
+    /// Reads (list, get) stay as they are.
+    pub fn preflight(
+        &self,
+        token_source: crate::credentials::CredentialSource,
+    ) -> Result<(), Error> {
+        let (selector, change) = self.change();
+        if let Some((patch, options)) = &change {
+            patch.validate(selector.is_some())?;
+            options.preflight(token_source)?;
+        }
+        Ok(())
+    }
+
+    fn change(&self) -> (Option<String>, Option<(Patch, Options)>) {
+        match &self.command {
+            Command::List { ap } => (ap.clone(), None),
+            Command::Plan(PlanArgs {
+                command: PlanCommand::Get,
+            }) => (None, None),
+            Command::Plan(PlanArgs {
+                command: PlanCommand::Set { settings, options },
+            }) => (None, Some((settings.patch(), *options))),
+            Command::Override(OverrideArgs {
+                command: OverrideCommand::Get { ap },
+            }) => (Some(ap.clone()), None),
+            Command::Override(OverrideArgs {
+                command:
+                    OverrideCommand::Set {
+                        ap,
+                        settings,
+                        inherit,
+                        inherit_band_mapping,
+                        options,
+                    },
+            }) => {
+                let mut patch = settings.patch();
+                patch.inherit_config = *inherit;
+                patch.inherit_mapping = *inherit_band_mapping;
+                (Some(ap.clone()), Some((patch, *options)))
+            }
         }
     }
 }
@@ -142,10 +188,6 @@ pub async fn run(args: Args, context: &CommandContext) -> anyhow::Result<Command
             (Some(ap), Some((patch, options)))
         }
     };
-    if let Some((patch, options)) = &change {
-        patch.validate(selector.is_some())?;
-        options.preflight(context.token_source)?;
-    }
     let (api, site, context) = super::site::read::selected(context).await?;
     match (selector, change) {
         (None, None) => Ok(CommandResult::success(radio::site_plan(&api, &site).await?)),

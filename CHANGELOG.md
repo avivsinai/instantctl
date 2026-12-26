@@ -3,6 +3,10 @@
 Changes to this project are recorded here.
 
 ## [Unreleased]
+### Fixed
+- `port mirror`, `lag create`, and `radio plan/override set` refuse a wrong
+  option set before loading credentials, like every other command. Before, a
+  conflicting option set reported the login or keychain error first.
 
 ## [0.2.0] - 2026-12-25
 ### Changed

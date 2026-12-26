@@ -180,23 +180,28 @@ pub async fn run_cycle(
     )
     .await
 }
+impl MirrorArgs {
+    pub(crate) fn patch(&self) -> MirrorPatch {
+        MirrorPatch {
+            enabled: self.enabled,
+            destination: self.destination,
+            sources: self.sources.clone(),
+            network: self.network.clone(),
+            direction: match self.direction.unwrap_or(Direction::Both) {
+                Direction::Both => "both",
+                Direction::Tx => "tx",
+                Direction::Rx => "rx",
+            }
+            .into(),
+        }
+    }
+}
 pub async fn run_mirror(
     args: MirrorArgs,
     context: &CommandContext,
 ) -> anyhow::Result<CommandResult> {
+    let patch = args.patch();
     let api = context.client()?;
-    let patch = MirrorPatch {
-        enabled: args.enabled,
-        destination: args.destination,
-        sources: args.sources,
-        network: args.network,
-        direction: match args.direction.unwrap_or(Direction::Both) {
-            Direction::Both => "both",
-            Direction::Tx => "tx",
-            Direction::Rx => "rx",
-        }
-        .into(),
-    };
     let prepared =
         ports::plan_mirror(&api, site(context)?, &args.device, patch, args.force).await?;
     mutation::execute(

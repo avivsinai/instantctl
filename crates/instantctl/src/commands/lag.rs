@@ -56,9 +56,11 @@ pub enum LagMode {
 impl Args {
     pub fn preflight(&self, context: &CommandContext) -> Result<(), Error> {
         match &self.command {
-            Command::Create { options, .. } | Command::Remove { options, .. } => {
+            Command::Create { ports, options, .. } => {
+                instantctl_api::ports::validate_lag_create(ports)?;
                 options.preflight(context.token_source)
             }
+            Command::Remove { options, .. } => options.preflight(context.token_source),
             _ => Ok(()),
         }
     }
