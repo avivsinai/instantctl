@@ -816,10 +816,11 @@ pub struct MirrorPatch {
     pub network: Option<String>,
     pub direction: String,
 }
+
 impl MirrorPatch {
-    /// Reject a wrong option set before any credential load or network call.
+    /// Checks the options alone, so that a caller can refuse them before the login.
     pub fn validate(&self) -> Result<(), Error> {
-        if !self.matches_direction_choices() {
+        if !["both", "tx", "rx"].contains(&self.direction.as_str()) {
             return Err(usage("mirroring direction must be both, tx, or rx"));
         }
         if self.enabled
@@ -838,11 +839,9 @@ impl MirrorPatch {
         }
         Ok(())
     }
-    fn matches_direction_choices(&self) -> bool {
-        ["both", "tx", "rx"].contains(&self.direction.as_str())
-    }
 }
-/// Reject a LAG option set before any credential load or network call.
+
+/// Checks the ports of a new LAG alone, so that a caller can refuse them before the login.
 pub fn validate_lag_create(faceplates: &[u64]) -> Result<(), Error> {
     let unique: HashSet<_> = faceplates.iter().collect();
     if faceplates.len() < 2 || unique.len() != faceplates.len() {
@@ -850,6 +849,7 @@ pub fn validate_lag_create(faceplates: &[u64]) -> Result<(), Error> {
     }
     Ok(())
 }
+
 pub async fn plan_mirror<'a, T: TokenSource>(
     client: &'a Client<T>,
     site: &str,

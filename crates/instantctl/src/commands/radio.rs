@@ -106,7 +106,6 @@ impl Settings {
 
 impl Args {
     /// Validate local input and mutation confirmation before credentials load.
-    /// Reads (list, get) stay as they are.
     pub fn preflight(
         &self,
         token_source: crate::credentials::CredentialSource,
@@ -119,6 +118,7 @@ impl Args {
         Ok(())
     }
 
+    /// The selected AP, and the change of a write command.
     fn change(&self) -> (Option<String>, Option<(Patch, Options)>) {
         match &self.command {
             Command::List { ap } => (ap.clone(), None),
@@ -151,43 +151,12 @@ impl Args {
 }
 
 pub async fn run(args: Args, context: &CommandContext) -> anyhow::Result<CommandResult> {
-    let (selector, change) = match args.command {
-        Command::List { ap } => {
-            let api = super::site::read::client(context)?;
-            let inventory = super::site::read::inventory(&api, context).await?;
-            return render(
-                Args {
-                    command: Command::List { ap },
-                },
-                &inventory,
-            )
-            .map_err(Into::into);
-        }
-        Command::Plan(PlanArgs {
-            command: PlanCommand::Get,
-        }) => (None, None),
-        Command::Plan(PlanArgs {
-            command: PlanCommand::Set { settings, options },
-        }) => (None, Some((settings.patch(), options))),
-        Command::Override(OverrideArgs {
-            command: OverrideCommand::Get { ap },
-        }) => (Some(ap), None),
-        Command::Override(OverrideArgs {
-            command:
-                OverrideCommand::Set {
-                    ap,
-                    settings,
-                    inherit,
-                    inherit_band_mapping,
-                    options,
-                },
-        }) => {
-            let mut patch = settings.patch();
-            patch.inherit_config = inherit;
-            patch.inherit_mapping = inherit_band_mapping;
-            (Some(ap), Some((patch, options)))
-        }
-    };
+    if matches!(args.command, Command::List { .. }) {
+        let api = super::site::read::client(context)?;
+        let inventory = super::site::read::inventory(&api, context).await?;
+        return render(args, &inventory).map_err(Into::into);
+    }
+    let (selector, change) = args.change();
     let (api, site, context) = super::site::read::selected(context).await?;
     match (selector, change) {
         (None, None) => Ok(CommandResult::success(radio::site_plan(&api, &site).await?)),
