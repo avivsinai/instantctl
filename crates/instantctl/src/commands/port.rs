@@ -74,6 +74,7 @@ impl Args {
                         "a mirror direction requires --enabled",
                     ));
                 }
+                args.patch().validate()?;
                 args.options.preflight(context.token_source)
             }
             Command::Profile(args) => args.preflight(context),

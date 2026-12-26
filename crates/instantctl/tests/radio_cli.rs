@@ -110,13 +110,22 @@ impl Drop for RejectProxy {
 }
 
 fn run(args: &[&str]) -> (Output, usize) {
+    run_with_token(Some(""), args)
+}
+
+/// Without a token the command uses the saved login of the profile.
+fn run_with_token(token: Option<&str>, args: &[&str]) -> (Output, usize) {
     let home = TestHome::new();
     let proxy = RejectProxy::new();
-    let output = Command::new(env!("CARGO_BIN_EXE_instantctl"))
+    let mut command = Command::new(env!("CARGO_BIN_EXE_instantctl"));
+    command.env_remove("HPE_INSTANT_ON_TOKEN");
+    if let Some(token) = token {
+        command.env("HPE_INSTANT_ON_TOKEN", token);
+    }
+    let output = command
         .env("HOME", &home.0)
         .env("XDG_CACHE_HOME", home.0.join("xdg-cache"))
         .env("XDG_CONFIG_HOME", home.0.join("xdg-config"))
-        .env("HPE_INSTANT_ON_TOKEN", "")
         .env("HTTPS_PROXY", format!("http://{}", proxy.address))
         .env("https_proxy", format!("http://{}", proxy.address))
         .env("NO_PROXY", "")
@@ -447,4 +456,20 @@ fn radio_help_lists_plan_and_override_configuration_commands() {
         "radio help omitted override: {help}"
     );
     assert_eq!(requests, 0, "help must not send HTTP");
+}
+
+#[test]
+fn wrong_radio_options_are_refused_before_the_saved_login() {
+    for (args, kind) in [
+        ("radio plan set", "usage"),
+        (
+            "radio plan set --band 2.4ghz --width 20mhz --apply",
+            "confirmation_required",
+        ),
+    ] {
+        let (output, requests) = run_with_token(None, &args.split(' ').collect::<Vec<_>>());
+        assert_local_usage(&output, requests);
+        let error: serde_json::Value = serde_json::from_slice(&output.stderr).expect("JSON error");
+        assert_eq!(error["kind"], kind, "{args}: {error}");
+    }
 }

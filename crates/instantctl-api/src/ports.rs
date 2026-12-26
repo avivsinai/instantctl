@@ -667,10 +667,7 @@ pub async fn plan_lag_create<'a, T: TokenSource>(
     if !["static", "lacp"].contains(&mode) {
         return Err(usage("LAG type must be static or lacp"));
     }
-    let unique: HashSet<_> = faceplates.iter().collect();
-    if faceplates.len() < 2 || unique.len() != faceplates.len() {
-        return Err(usage("LAG creation requires at least two different ports"));
-    }
+    validate_lag_create(&faceplates)?;
     let (resource, device, _) = DeviceResource::resolve(client, site, selector).await?;
     switch(&device)?;
     let slot = select_trunk(&device, n)?;
@@ -819,6 +816,40 @@ pub struct MirrorPatch {
     pub network: Option<String>,
     pub direction: String,
 }
+
+impl MirrorPatch {
+    /// Checks the options alone, so that a caller can refuse them before the login.
+    pub fn validate(&self) -> Result<(), Error> {
+        if !["both", "tx", "rx"].contains(&self.direction.as_str()) {
+            return Err(usage("mirroring direction must be both, tx, or rx"));
+        }
+        if self.enabled
+            && (self.destination.is_none() || (self.sources.is_empty() == self.network.is_none()))
+        {
+            return Err(usage(
+                "enabled mirroring requires a destination and exactly one source type",
+            ));
+        }
+        if !self.enabled
+            && (self.destination.is_some() || !self.sources.is_empty() || self.network.is_some())
+        {
+            return Err(usage(
+                "a mirror destination, source ports, or network requires --enabled",
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// Checks the ports of a new LAG alone, so that a caller can refuse them before the login.
+pub fn validate_lag_create(faceplates: &[u64]) -> Result<(), Error> {
+    let unique: HashSet<_> = faceplates.iter().collect();
+    if faceplates.len() < 2 || unique.len() != faceplates.len() {
+        return Err(usage("LAG creation requires at least two different ports"));
+    }
+    Ok(())
+}
+
 pub async fn plan_mirror<'a, T: TokenSource>(
     client: &'a Client<T>,
     site: &str,
@@ -826,23 +857,7 @@ pub async fn plan_mirror<'a, T: TokenSource>(
     patch: MirrorPatch,
     force: bool,
 ) -> Result<Prepared<impl Mutation<State = Value> + 'a>, Error> {
-    if !["both", "tx", "rx"].contains(&patch.direction.as_str()) {
-        return Err(usage("mirroring direction must be both, tx, or rx"));
-    }
-    if patch.enabled
-        && (patch.destination.is_none() || (patch.sources.is_empty() == patch.network.is_none()))
-    {
-        return Err(usage(
-            "enabled mirroring requires a destination and exactly one source type",
-        ));
-    }
-    if !patch.enabled
-        && (patch.destination.is_some() || !patch.sources.is_empty() || patch.network.is_some())
-    {
-        return Err(usage(
-            "a mirror destination, source ports, or network requires --enabled",
-        ));
-    }
+    patch.validate()?;
     let (resource, device, _) = DeviceResource::resolve(client, site, selector).await?;
     switch(&device)?;
     if device

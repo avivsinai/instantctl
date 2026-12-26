@@ -193,3 +193,25 @@ fn port_help_exposes_feature_commands() {
         assert!(help.contains(verb), "{verb}");
     }
 }
+
+#[test]
+fn wrong_mirror_and_lag_options_are_refused_before_credentials() {
+    for (args, message) in [
+        (
+            "port mirror Switch --enabled --destination 2",
+            "exactly one source type",
+        ),
+        ("port mirror Switch --network LAN", "requires --enabled"),
+        (
+            "lag create Switch 1 --ports 1,1",
+            "at least two different ports",
+        ),
+    ] {
+        let e = error(cli(&args.split(' ').collect::<Vec<_>>()));
+        assert_eq!(e["kind"], "usage", "{args}: {e}");
+        assert!(
+            e["message"].as_str().unwrap().contains(message),
+            "{args}: {e}"
+        );
+    }
+}

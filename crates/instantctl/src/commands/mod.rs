@@ -56,6 +56,7 @@ pub async fn run(
         Command::Lag(args) => args.preflight(context)?,
         Command::Profile(args) => args.preflight(context)?,
         Command::Policy(args) => args.preflight(context.token_source)?,
+        Command::Radio(args) => args.preflight(context.token_source)?,
         Command::Firmware(args) => args.preflight(context)?,
         Command::Admin(args) => args.preflight(context.token_source)?,
         Command::Network(args) => {
