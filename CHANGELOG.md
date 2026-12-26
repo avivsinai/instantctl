@@ -3,10 +3,13 @@
 Changes to this project are recorded here.
 
 ## [Unreleased]
+
+## [0.2.1] - 2026-12-26
 ### Fixed
 - `port mirror`, `lag create` and the `radio` write commands refuse wrong
   options before the login step, like all other commands. Before, they read
   the saved login first and could report a login error instead.
+
 
 ## [0.2.0] - 2026-12-25
 ### Changed
